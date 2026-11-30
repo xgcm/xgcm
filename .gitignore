@@ -90,7 +90,6 @@ docs/*.png
 # pixi environments
 .pixi/*
 !.pixi/config.toml
-pixi.lock
 
 # mkdocs build
 site/**
