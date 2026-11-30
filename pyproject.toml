@@ -109,7 +109,10 @@ name = "xgcm-dev"
 preview = ["pixi-build"]
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
-requires-pixi = ">=0.82.1"
+requires-pixi = ">=0.84.0"
+exclude-newer = "7d"
+# the nightly index has no upload-time, so the cutoff would drop these packages
+pypi-exclude-newer = { exemptions = { scipy = "*", numpy = "*" } }
 
 [tool.pixi.package]
 name = "xgcm"
