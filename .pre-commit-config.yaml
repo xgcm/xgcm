@@ -31,7 +31,7 @@ repos:
     rev: v0.4.6
     hooks:
       - id: blackdoc
-        additional_dependencies: ["black==26.5.1"]
+        additional_dependencies: ["black==26.10.1"]
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v2.4.1
     hooks:
