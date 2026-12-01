@@ -21,28 +21,8 @@ env:
 permissions: {}
 
 jobs:
-  cache-pixi-lock:
-    runs-on: ubuntu-slim
-    permissions:
-      contents: read
-    outputs:
-      cache-key: ${{ steps.pixi-lock.outputs.cache-key }}
-      pixi-version: ${{ steps.pixi-lock.outputs.pixi-version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Parcels-code/pixi-lock/create-and-cache@1fab4c17af8243f6ca1321bc941cf2325f46c05d # v0.1.1
-        id: pixi-lock
-        with:
-          pixi-version: ${{env.PIXI_VERSION}}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: pixi-lock
-          path: pixi.lock
   test:
     name: Test (${{ matrix.pixi-env }})
-    needs: ["cache-pixi-lock"]
     if: github.repository == 'xgcm/xgcm'
     runs-on: ${{ matrix.os }}
     # nightly runs against git-tip xarray/dask/numpy; let it fail without
@@ -74,16 +54,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Restore cached pixi lockfile
-        uses: Parcels-code/pixi-lock/restore@1fab4c17af8243f6ca1321bc941cf2325f46c05d # v0.1.1
-        with:
-          cache-key: ${{ needs.cache-pixi-lock.outputs.cache-key }}
+      # test-nightly is the unlocked job: drop the committed lock so git/nightly deps re-resolve
+      - name: Remove committed lock for the nightly env
+        if: matrix.pixi-env == 'test-nightly'
+        run: rm pixi.lock
 
       - uses: prefix-dev/setup-pixi@f00437f565399d418b0acc85936d12c1fb668347 # v0.10.1
         with:
-          pixi-version: ${{ needs.cache-pixi-lock.outputs.pixi-version }}
-          cache: true
-          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'master' }}
+          pixi-version: ${{ env.PIXI_VERSION }}
+          locked: ${{ matrix.pixi-env != 'test-nightly' }}
+          # setup-pixi builds its cache key from pixi.lock, which test-nightly deletes
+          cache: ${{ matrix.pixi-env != 'test-nightly' }}
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'master' && matrix.pixi-env != 'test-nightly' }}
       - name: Run Tests
         run: |
           pixi run -e ${{matrix.pixi-env}} tests --cov=./ --cov-report=xml
@@ -100,7 +82,7 @@ jobs:
     name: All tests passed
     # Single aggregated gate to use as the required status check on `master`,
     # so the matrix can change without touching branch-protection settings.
-    needs: ["cache-pixi-lock", "test", "zizmor"]
+    needs: ["test", "zizmor"]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -110,12 +92,10 @@ jobs:
           ${{ contains(needs.*.result, 'failure')
            || contains(needs.*.result, 'cancelled') }}
         env:
-          CACHE_RESULT: ${{ needs.cache-pixi-lock.result }}
           TEST_RESULT: ${{ needs.test.result }}
           ZIZMOR_RESULT: ${{ needs.zizmor.result }}
         run: |
           echo "One or more required jobs did not succeed:"
-          echo "  cache-pixi-lock: $CACHE_RESULT"
           echo "  test:            $TEST_RESULT"
           echo "  zizmor:          $ZIZMOR_RESULT"
           exit 1
