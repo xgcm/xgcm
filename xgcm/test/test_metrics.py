@@ -39,6 +39,17 @@ def test_multiple_metrics_per_axis():
     assert grid.get_metric(ds.bar, ("X",)).equals(ds.dXG.reset_coords(drop=True))
 
 
+def test_metric_with_ambiguous_scalar_coordinate():
+    ds = xr.Dataset(
+        {"dx": (("time", "x"), [[1], [2]])}, coords={"time": [10, 10], "x": [0]}
+    )
+    grid = Grid(
+        ds, coords={"X": {"center": "x"}}, metrics={"X": "dx"}, autoparse_metadata=False
+    )
+    with pytest.raises(ValueError, match="2 matches for scalar coordinate 'time'"):
+        grid.get_metric(ds.dx.isel(time=0), "X")
+
+
 def test_metrics_2d_grid():
     # this is a uniform grid
     # a non-uniform grid would provide a more rigorous test

@@ -539,7 +539,8 @@ class Grid:
         Parameters
         ----------
         array : xarray.DataArray
-            The array for which we are looking for a metric. Only its dimensions are considered.
+            The array for which we are looking for a metric. Scalar coordinates
+            selected from grid indexes also select the corresponding metric labels.
         axes : iterable
             A list of axes for which to find the metric.
 
@@ -551,6 +552,31 @@ class Grid:
 
         metric_vars = None
         array_dims = set(array.dims)
+        scalar_coords = {
+            name: coord
+            for name, coord in array.coords.items()
+            if coord.ndim == 0 and name in self._ds.xindexes
+        }
+        available_dims = array_dims | scalar_coords.keys()
+
+        def at_scalar_coords(metric):
+            indexers = {
+                dim: scalar_coords[dim].data[()]
+                for dim in metric.dims
+                if dim in scalar_coords
+            }
+            if not indexers:
+                return metric
+            selected = metric.sel(indexers)
+            # A label on a non-unique index can select several metric values.
+            for dim in indexers.keys() & set(selected.dims):
+                if selected.sizes[dim] != 1:
+                    raise ValueError(
+                        f"Grid metric {metric.name!r} has {selected.sizes[dim]} "
+                        f"matches for scalar coordinate {dim!r}."
+                    )
+                selected = selected.squeeze(dim)
+            return selected
 
         # Will raise a Value Error if array doesn't have a dimension corresponding to metric axes specified
         # See _get_dims_from_axis
@@ -566,8 +592,8 @@ class Grid:
             possible_metrics = self._metrics[overlap_metrics]
             for mv in possible_metrics:
                 metric_dims = set(mv.dims)
-                if metric_dims.issubset(array_dims):
-                    metric_vars = mv
+                if metric_dims.issubset(available_dims):
+                    metric_vars = at_scalar_coords(mv)
                     break
             if metric_vars is None:
                 # Condition 2: a metric is registered under exactly these axes but
@@ -590,7 +616,9 @@ class Grid:
                 warnings.warn(
                     f"Metric at {array.dims} being interpolated from metrics at dimensions {mv.dims}. Boundary value set to 'extend'."
                 )
-                metric_vars = self.interp_like(mv, array, "extend", None)
+                metric_vars = self.interp_like(
+                    at_scalar_coords(mv), array, "extend", None
+                )
         else:
             # Search ALL candidate axis combinations for an exact-position match
             # (Condition 3) before considering interpolation (Condition 4).
@@ -620,11 +648,13 @@ class Grid:
                     metric_dims = set(
                         [d for mv in possible_combinations for d in mv.dims]
                     )
-                    if metric_dims.issubset(array_dims):
+                    if metric_dims.issubset(available_dims):
                         # Condition 3: use provided metrics with matching
                         # dimensions to calculate the required metric.
                         metric_vars = functools.reduce(
-                            operator.mul, possible_combinations, 1
+                            operator.mul,
+                            map(at_scalar_coords, possible_combinations),
+                            1,
                         )
                         break
                     if not interp_fallback_locked:
@@ -645,7 +675,7 @@ class Grid:
                 metric_vars = functools.reduce(
                     operator.mul,
                     tuple(
-                        self.interp_like(pc, array, "extend", None)
+                        self.interp_like(at_scalar_coords(pc), array, "extend", None)
                         for pc in interp_fallback
                     ),
                     1,

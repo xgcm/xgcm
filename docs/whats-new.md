@@ -13,6 +13,10 @@
 
 ### Bugfixes
 
+- Use the selected grid coordinate when looking up metrics for a single time or
+  other indexed label. For example, a vertical derivative at one time now uses
+  the layer thickness at that time ([GH#611](https://github.com/xgcm/xgcm/issues/611)).
+
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
 
