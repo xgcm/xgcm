@@ -132,6 +132,27 @@ def _run_single_derivative_test(grid, axis, fld, dx):
 
 
 class TestDerivatives:
+    def test_derivative_at_selected_time(self):
+        ds = xr.Dataset(
+            data_vars={
+                "temperature": (("time", "zc"), [[0, 6, 12], [0, 30, 60]]),
+                "dz_left": (("time", "zl"), [[2, 2, 2], [5, 5, 5]]),
+                "dz_center": (("time", "zc"), [[20, 20, 20], [40, 40, 40]]),
+            },
+            coords={"time": [10, 20], "zc": [1, 2, 3], "zl": [0.5, 1.5, 2.5]},
+        )
+        grid = Grid(
+            ds,
+            coords={"Z": {"center": "zc", "left": "zl"}},
+            metrics={"Z": ["dz_left", "dz_center"]},
+            padding="extend",
+            autoparse_metadata=False,
+        )
+
+        actual = grid.derivative(ds.temperature.sel(time=20), "Z")
+        expected = xr.DataArray([0, 6, 6], dims="zl", coords={"zl": ds.zl, "time": 20})
+        assert_allclose(actual, expected)
+
     def test_derivative_uniform_grid(self):
         # this is a uniform grid
         # a non-uniform grid would provide a more rigorous test
