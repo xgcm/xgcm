@@ -82,11 +82,11 @@ one extra point. These positions are visualized in the figure below.
 
 *The different possible positions of a variable `f` along an axis.*
 
-xgcm represents an axis internally using the `Axis` class (`xgcm.axis.Axis`).
-
-Although it is technically possible to create an `Axis` directly, the recommended way to
-to use xgcm is by creating a single `xgcm.Grid` object, containing multiple axes
-for each physical dimension.
+Describe these positions when you construct a `Grid`. For example, the mapping
+`{"X": {"center": "x_center", "left": "x_left"}}` groups two xarray
+dimensions along the same physical `X` axis. The grid uses those positions
+to tell which dimension a variable occupies before and after an operation
+such as interpolation. You do not need to construct an `Axis` object directly.
 
 ## Creating `Grid` Objects
 
