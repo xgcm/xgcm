@@ -50,6 +50,25 @@ def test_metric_with_ambiguous_scalar_coordinate():
         grid.get_metric(ds.dx.isel(time=0), "X")
 
 
+def test_scalar_center_coordinate_keeps_edge_metric():
+    ds = xr.Dataset(
+        {
+            "weights": (("zc", "zl"), [[0.5, 0.5, 0.0], [0.0, 0.5, 0.5]]),
+            "dz_center": ("zc", [10, 20]),
+            "dz_edge": ("zl", [1, 2, 3]),
+        },
+        coords={"zc": [1, 2], "zl": [0.5, 1.5, 2.5]},
+    )
+    grid = Grid(
+        ds,
+        coords={"Z": {"center": "zc", "outer": "zl"}},
+        metrics={"Z": ["dz_center", "dz_edge"]},
+        autoparse_metadata=False,
+    )
+    row = ds.weights.sel(zc=2)
+    assert grid.integrate(row, "Z").item() == 2.5
+
+
 def test_metrics_2d_grid():
     # this is a uniform grid
     # a non-uniform grid would provide a more rigorous test

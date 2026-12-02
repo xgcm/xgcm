@@ -541,6 +541,7 @@ class Grid:
         array : xarray.DataArray
             The array for which we are looking for a metric. Scalar coordinates
             selected from grid indexes also select the corresponding metric labels.
+            On an axis present as a dimension, that dimension sets the grid position.
         axes : iterable
             A list of axes for which to find the metric.
 
@@ -552,10 +553,16 @@ class Grid:
 
         metric_vars = None
         array_dims = set(array.dims)
+        selectable_dims = self._ds.sizes.keys() - array_dims
+        for axis in self.axes.values():
+            positions = axis.coords.values()
+            if not array_dims.isdisjoint(positions):
+                selectable_dims.difference_update(positions)
+        coords = array.coords.variables
         scalar_coords = {
-            name: coord
-            for name, coord in array.coords.items()
-            if coord.ndim == 0 and name in self._ds.xindexes
+            dim: coords[dim]
+            for dim in selectable_dims
+            if dim in coords and not coords[dim].dims and dim in self._ds.xindexes
         }
         available_dims = array_dims | scalar_coords.keys()
 
