@@ -899,6 +899,23 @@ def test_interp_1d_conservative_nans_in_data():
 
 
 @pytest.mark.skipif(numba is None, reason="numba required")
+def test_interp_1d_conservative_uniform_cell_on_bin_edge():
+    """A cell with uniform theta that sits exactly on an interior bin edge
+    must be counted in one bin only, not in both neighbouring bins."""
+    phi = np.array([1.0, 2.0, 4.0])
+    theta = np.array([0.5, 1.0, 1.0, 1.5])
+    target = np.array([0.0, 1.0, 2.0])
+
+    out = interp_1d_conservative(phi, theta, target)
+    np.testing.assert_allclose(out, [1.0, 6.0])
+    np.testing.assert_allclose(np.nansum(out), np.nansum(phi))
+
+    # same result with decreasing target bins
+    out = interp_1d_conservative(phi, theta, target[::-1])
+    np.testing.assert_allclose(out, [6.0, 1.0])
+
+
+@pytest.mark.skipif(numba is None, reason="numba required")
 def test_conservative_nonmonotonic_target_error():
     nz = 30
     dz = 10 + np.linspace(0, 90, nz - 1)
