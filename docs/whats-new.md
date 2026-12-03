@@ -13,6 +13,12 @@
 
 ### Bugfixes
 
+- Fix `Grid.transform(..., method="conservative")` counting a cell twice when its
+  `target_data` values are equal at both bounds and fall exactly on an interior
+  target bin edge, which broke conservation. Such a cell now goes into the upper
+  bin only. ([#XXX](https://github.com/xgcm/xgcm/pull/XXX))
+  By [kevincommits](https://github.com/kevincommits).
+
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
 
