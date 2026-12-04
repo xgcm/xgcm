@@ -41,7 +41,11 @@ def test_multiple_metrics_per_axis():
 
 def test_grid_repr_groups_metric_names():
     ds = xr.Dataset(
-        {"dx": ("x", [1, 2]), "dy": ("y", [3, 4]), "area": (("x", "y"), [[3, 4], [6, 8]])}
+        {
+            "dx": ("x", [1, 2]),
+            "dy": ("y", [3, 4]),
+            "area": (("x", "y"), [[3, 4], [6, 8]]),
+        }
     )
     grid = Grid(
         ds,
