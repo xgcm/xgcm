@@ -39,6 +39,28 @@ def test_multiple_metrics_per_axis():
     assert grid.get_metric(ds.bar, ("X",)).equals(ds.dXG.reset_coords(drop=True))
 
 
+def test_grid_repr_groups_metric_names():
+    ds = xr.Dataset(
+        {
+            "dx": ("x", [1, 2]),
+            "dy": ("y", [3, 4]),
+            "area": (("x", "y"), [[3, 4], [6, 8]]),
+        }
+    )
+    grid = Grid(
+        ds,
+        coords={"X": {"center": "x"}, "Y": {"center": "y"}},
+        autoparse_metadata=False,
+    )
+    without_metrics = repr(grid)
+    assert "Metrics:" not in without_metrics
+    grid.set_metrics(("Y", "X"), ["area"])
+    grid.set_metrics(("Y",), ["dy"])
+    grid.set_metrics(("X",), ["dx"])
+
+    assert repr(grid) == without_metrics + "\nMetrics:\n  X: dx\n  Y: dy\n  X, Y: area"
+
+
 def test_metrics_2d_grid():
     # this is a uniform grid
     # a non-uniform grid would provide a more rigorous test

@@ -723,6 +723,15 @@ class Grid:
                 "%s Axis (%s, padding=%r):" % (name, is_periodic, axis.padding)
             )
             summary += axis._coord_desc()
+        if self._metrics:
+            summary.append("Metrics:")
+            groups = sorted(self._metrics, key=lambda axes: (len(axes), sorted(axes)))
+            for axes in groups:
+                axis_names = ", ".join(sorted(axes))
+                metric_names = ", ".join(
+                    str(metric.name) for metric in self._metrics[axes]
+                )
+                summary.append(f"  {axis_names}: {metric_names}")
         return "\n".join(summary)
 
     def _1d_grid_ufunc_dispatch(
