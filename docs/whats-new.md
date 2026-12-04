@@ -5,6 +5,10 @@
 
 ### New Features
 
+- Show registered metric names in `Grid.__repr__`, grouped by axis combination
+  ([#797](https://github.com/xgcm/xgcm/pull/797), [#356](https://github.com/xgcm/xgcm/issues/356)).
+  By [Himanshu Agrawal](https://github.com/Himanshuagrawal4).
+
 ### Breaking Changes
 
 ### Internal Changes
