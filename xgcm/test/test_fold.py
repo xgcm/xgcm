@@ -336,6 +336,39 @@ def test_u_pivot_redundant_row():
     np.testing.assert_allclose(out.isel(yl=-1).values, ds.v.isel(yl=-1).values[::-1])
 
 
+def test_t_pivot_right_and_outer_match_nemo():
+    """T-pivot ``right``/``outer`` Y fields reproduce NEMO's north-fold rows.
+
+    NEMO stores V and F on the north face of each T cell (xgcm ``right``). On a
+    T-point pivot its ``lbc_nfd`` fills the halo row ``jpj`` from row ``jpj-3``
+    (and the row above the pivot, ``jpj-1``, from ``jpj-2``). In xgcm's 0-based
+    indexing that is: the first halo row of a ``right`` field reads stored row
+    ``Ny-3``. MOM6 symmetric memory (``outer``, one extra row at the bottom)
+    reads the same physical row, index ``Ny-2``.
+    """
+    ds = xr.Dataset(
+        coords={
+            "xh": np.arange(Nx),
+            "yh": np.arange(Ny),
+            "yr": np.arange(Ny),
+            "yq": np.arange(Ny + 1),
+        }
+    )
+    ds["vr"] = (("yr", "xh"), np.arange(Ny * Nx).reshape(Ny, Nx).astype(float))
+    ds["vq"] = (("yq", "xh"), np.arange((Ny + 1) * Nx).reshape(Ny + 1, Nx) * 1.0)
+    for ypos, name, dim in [("right", "vr", "yr"), ("outer", "vq", "yq")]:
+        grid = Grid(
+            ds,
+            coords={"X": {"center": "xh"}, "Y": {"center": "yh", ypos: dim}},
+            padding={"X": "periodic", "Y": {"fold": "T"}},
+            autoparse_metadata=False,
+        )
+        out = pad(ds[name], grid, padding_width={"Y": (0, 1)}).isel({dim: -1})
+        # T pivot: seam=center -> mirror x about a cell center (reverse + roll)
+        src = ds[name].isel({dim: -3}).values
+        np.testing.assert_allclose(out.values, np.roll(src[::-1], 1))
+
+
 # ---------------------------------------------------------------------------
 # Independent geometric consistency: tracer (center) and u (edge) must mirror
 # about the SAME physical pole line. We sample a generic field of physical x and
@@ -370,6 +403,79 @@ def test_center_and_edge_mirror_same_pole():
     halo_u = pad(ds.u, grid, padding_width={"Y": (0, 1)}).isel(yh=-1).values
     np.testing.assert_allclose(halo_c, F((-xc) % Nx), atol=1e-12)
     np.testing.assert_allclose(halo_u, F((-xe) % Nx), atol=1e-12)
+
+
+# Physical coordinate of index k at each position (cell i spans [i, i+1]).
+_POS_OFFSET = {"center": 0.5, "left": 0.0, "right": 1.0, "outer": 0.0, "inner": 1.0}
+_POS_LENGTH = {"center": 0, "left": 0, "right": 0, "outer": 1, "inner": -1}
+
+
+@pytest.mark.parametrize("pivot", ["center", "corner", "U", "V"])
+@pytest.mark.parametrize("ypos", ["center", "left", "right", "outer", "inner"])
+@pytest.mark.parametrize("xpos", ["center", "left", "right", "outer", "inner"])
+def test_fold_halo_matches_mirrored_geometry(pivot, ypos, xpos):
+    """Every halo row equals a smooth field sampled at the pole-mirrored point.
+
+    This is the 2-D, every-position analogue of
+    ``test_center_and_edge_mirror_same_pole``: a field ``F(x, y)`` is sampled at
+    each position's physical coordinates, and each folded halo row must equal
+    ``F`` at the point reflected about the pole -- ``x -> 2*x_p - x (mod Nx)``,
+    ``y -> 2*y_p - y`` with ``y_p = Ny`` (edge pivot) or ``Ny - 1/2`` (center
+    pivot). It checks the geometry rather than re-deriving expected indices.
+
+    ``left``/``inner`` Y positions under an edge pivot store no row on the fold
+    line; for those xgcm keeps the convention of folding about the field's top
+    stored row (pinned in ``test_corner_pivot_all_positions``), so the expected
+    pole is moved there.
+    """
+    if xpos == "inner" and pivot in ("center", "V"):
+        pytest.skip("inner seam position has no partner under a center seam pivot")
+    roles = _resolve_pivot(pivot, "Y", "X")
+    xdim = "xh" if xpos == "center" else "xp"
+    ydim = "yh" if ypos == "center" else "yp"
+    x = np.arange(Nx + _POS_LENGTH[xpos]) + _POS_OFFSET[xpos]
+    y = np.arange(Ny + _POS_LENGTH[ypos]) + _POS_OFFSET[ypos]
+    ds = xr.Dataset(
+        coords={
+            "xh": np.arange(Nx),
+            "yh": np.arange(Ny),
+            xdim: np.arange(x.size),
+            ydim: np.arange(y.size),
+        }
+    )
+
+    def F(x, y):
+        # periodic in x, monotonic in y, so a wrong row or column cannot match
+        return (
+            np.sin(2 * np.pi * x / Nx)
+            + 0.3 * np.cos(6 * np.pi * x / Nx)
+            + 0.1 * y
+            + 0.01 * y**2
+        )
+
+    ds["f"] = ((ydim, xdim), F(x[None, :], y[:, None]))
+    grid = Grid(
+        ds,
+        coords={
+            "X": {"center": "xh", xpos: xdim},
+            "Y": {"center": "yh", ypos: ydim},
+        },
+        padding={"X": "periodic", "Y": {"fold": pivot}},
+        autoparse_metadata=False,
+    )
+
+    x_pole = 0.0 if roles["seam"] == "edge" else 0.5
+    y_pole = Ny if roles["fold"] == "edge" else Ny - 0.5
+    if roles["fold"] == "edge" and ypos in ("left", "inner"):
+        y_pole = y[-1]  # convention: fold about the top stored row
+
+    width = 2
+    halo = pad(ds.f, grid, padding_width={"Y": (0, width)}).isel(
+        {ydim: slice(-width, None)}
+    )
+    y_halo = y[-1] + 1 + np.arange(width)
+    expected = F(((2 * x_pole - x) % Nx)[None, :], (2 * y_pole - y_halo)[:, None])
+    np.testing.assert_allclose(halo.values, expected, atol=1e-12)
 
 
 def test_outer_symmetric_memory():

@@ -78,15 +78,18 @@ def _position_kind(position: str) -> str:
     return "center" if position == "center" else "edge"
 
 
-# For the seam (X) mirror we reflect each field about the pole using its physical
-# cell coordinate, which is robust for every position -- including ``outer`` /
-# symmetric memory (length N+1, with a duplicated periodic endpoint) where a
-# plain reversal+roll would be off by the wrap. With cell coordinate
+# Both fold mirrors reflect each field about the pole using its physical cell
+# coordinate, which is robust for every position -- including ``outer`` /
+# symmetric memory (length N+1, with a duplicated endpoint) where a plain
+# reversal (+roll) would be off by one. With cell coordinate
 # ``x_k = k + offset`` (offset 0 on a left/outer face, 0.5 at a center, 1 on a
-# right/inner face), the partner index of output point ``k`` is
-# ``(C - k - 2*offset) mod N`` with ``N`` the number of cells (the zonal period)
-# and ``C = 0`` for an edge pivot or ``1`` for a center pivot.
-_SEAM_POSITION = {
+# right/inner face) and ``N`` the number of cells, the pole sits at
+# ``x = N - C/2`` on the fold (Y) axis and at ``x = C/2`` (mod N) on the seam (X)
+# axis, with ``C = 0`` for an edge pivot or ``1`` for a center pivot. Reflecting
+# about it maps index ``k`` to ``2*pole - k - 2*offset``:
+#   seam (X): ``(C - k - 2*offset) mod N`` (periodic)
+#   fold (Y): ``2*N - C - k - 2*offset`` (k past the top of the array)
+_STAGGER_OFFSET = {
     # position: (2*offset, delta) with N = len(dim) - delta
     "center": (1, 0),
     "left": (0, 0),
@@ -98,11 +101,37 @@ _SEAM_POSITION = {
 
 def _seam_partner_indices(position: str, pivot_seam: str, length: int) -> np.ndarray:
     """Source indices mirroring a seam-axis dim about the pole (see note above)."""
-    two_offset, delta = _SEAM_POSITION[position]
+    two_offset, delta = _STAGGER_OFFSET[position]
     n_cells = length - delta
     c = 0 if pivot_seam == "edge" else 1
     k = np.arange(length)
     return (c - k - two_offset) % n_cells
+
+
+def _fold_source_indices(
+    position: str, pivot_fold: str, length: int, width: int
+) -> np.ndarray:
+    """Source rows for a ``width``-row north halo on a fold-axis dim.
+
+    Output row ``h`` (``h = 0`` directly above the top stored row, i.e. array
+    index ``length + h``) reads its mirror partner about the pole, ordered
+    north-to-further-south (see the note above ``_STAGGER_OFFSET``).
+
+    Edge-type fields that stop one row short of the fold (``left``/``inner``
+    under an edge pivot) store no row *on* the fold line, so their first halo row
+    is its own (unstored) mirror. For these, xgcm keeps the Oceananigans-kernel
+    convention of treating the top stored row as the pole row, i.e. the field
+    folds about its top stored row rather than the tracer pole.
+    """
+    two_offset, delta = _STAGGER_OFFSET[position]
+    n_cells = length - delta
+    c = 0 if pivot_fold == "edge" else 1
+    h = np.arange(width)
+    src = 2 * n_cells - c - two_offset - (length + h)
+    if src.size and src[0] == length:
+        # first halo row lies on the fold line: Oceananigans convention
+        src = src - 2
+    return src
 
 
 def _parse_fold_padding(padding: Mapping) -> Dict:
@@ -132,12 +161,12 @@ def _parse_fold_padding(padding: Mapping) -> Dict:
         # explicit per-axis pivot positions, e.g. {"X": "right", "Y": "center"}
         if not pivot:
             raise ValueError("Explicit fold pivot mapping must not be empty.")
-        bad = {ax: pos for ax, pos in pivot.items() if pos not in _SEAM_POSITION}
+        bad = {ax: pos for ax, pos in pivot.items() if pos not in _STAGGER_OFFSET}
         if bad:
             raise ValueError(
                 f"Invalid position(s) {bad} in explicit fold pivot "
                 f"{dict(pivot)!r}. Each must be one of "
-                f"{sorted(_SEAM_POSITION)}."
+                f"{sorted(_STAGGER_OFFSET)}."
             )
     else:
         raise ValueError(
@@ -636,30 +665,24 @@ def _fold_north_halo(
     fold_position, fold_dim = grid.axes[fold_axis]._get_position_name(da)
     seam_position, seam_dim = grid.axes[seam_axis]._get_position_name(da)
 
-    fold_kind = _position_kind(fold_position)
-
     # --- pick the source rows along the fold (Y) axis -----------------------
-    # The topmost row is the (redundant) pole row exactly when the field's
-    # Y position coincides with the pivot's; then we start one row in.
-    skip = 1 if fold_kind == pivot["fold"] else 0
-    # reverse the fold (Y) axis so index 0 is the northern interior edge, then
-    # take `width` rows starting `skip` in -> rows ordered north-to-further-south,
+    # Reflect each halo row about the pole by its physical position, exactly as
+    # the seam mirror below does along X. Rows are ordered north-to-further-south,
     # i.e. the correct order to concatenate above the interior.
-    reversed_fold = da.isel({fold_dim: slice(None, None, -1)})
-    # The fold can only mirror rows that exist below it: after dropping the
-    # `skip` (redundant pole) rows there are `n_interior` interior rows to
-    # supply the halo. A wider request would silently clamp `isel` and yield a
-    # too-short array, so fail loudly instead.
-    n_interior = reversed_fold.sizes[fold_dim] - skip
-    if width > n_interior:
+    length = da.sizes[fold_dim]
+    src = _fold_source_indices(fold_position, pivot["fold"], length, width)
+    # The fold can only mirror rows that exist below it. A wider request would
+    # need rows south of the array, so fail loudly instead of clamping.
+    if src.size and src[-1] < 0:
+        n_available = int(src[0]) + 1
         raise ValueError(
             f"North-fold halo width {width} requested on fold axis "
-            f"{fold_axis!r} exceeds the {n_interior} interior row(s) available "
-            f"to mirror along {fold_dim!r} (grid length {reversed_fold.sizes[fold_dim]}"
-            f"{f', minus {skip} redundant pole row' if skip else ''}). "
+            f"{fold_axis!r} exceeds the {n_available} interior row(s) available "
+            f"to mirror along {fold_dim!r} (grid length {length}, "
+            f"{fold_position!r} position, {pivot['fold']!r}-type fold pivot). "
             "The fold can supply at most that many halo rows."
         )
-    halo = reversed_fold.isel({fold_dim: slice(skip, skip + width)})
+    halo = da.isel({fold_dim: src})
 
     # --- mirror along the seam (X) axis about the pole ----------------------
     # gather each output column from its mirror partner (handles every position,

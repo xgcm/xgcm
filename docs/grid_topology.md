@@ -326,12 +326,18 @@ the pole that matches *its* position:
 The seam is **bipolar**: a periodic reflection has *two* fixed points, half a
 domain apart (the stars above). Whether the pole sits on a cell edge or a cell
 center in X sets their zonal location; whether it sits on an edge or center in Y
-sets, *for each field separately*, whether that field's topmost row lies exactly
-*on* the fold line — a redundant row, which xgcm skips — or half a cell below it.
-A field's top row is on the line precisely when the field's own Y position
-(center or edge) matches the pivot's; so a pivot whose pole is Y-centered
-(`center`/`u`) still produces a redundant top row for its center-positioned
-fields, not only the Y-edge pivots (`corner`/`v`).
+sets the meridional location of the fold line: the top edge of the tracer cells
+(`corner`/`v`) or the centers of the top tracer row (`center`/`u`). Every field
+is reflected about that same line using its own physical Y position, exactly as
+along X. A field whose topmost row lies *on* the fold line (a redundant row) has
+that row skipped; on a Y-centered pivot, a field stored on the north cell faces
+(`right` or `outer`) has a top row half a cell *above* the line, so its first halo
+row mirrors its third-from-top stored row, as in NEMO's T-point fold.
+
+One convention is not a pure reflection: under a Y-edge pivot (`corner`/`v`), a
+`left` or `inner` Y field stops one row short of the fold line, so the line
+itself is not stored. xgcm then treats the field's top stored row as the pole
+row, following the Oceananigans kernels.
 
 These four exhaust the possibilities — the pivot depends only on whether each
 axis lands on a cell center or a cell edge, and a center/edge pair on each of two
