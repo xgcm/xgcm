@@ -1239,16 +1239,30 @@ def _periodic_position_grid():
 
 
 @pytest.mark.parametrize("position", ["center", "left", "right", "outer"])
-@pytest.mark.parametrize("widths", [(1, 1), (2, 0), (0, 3), (2, 2)])
-def test_periodic_padding_matches_physical_field(position, widths):
+@pytest.mark.parametrize(
+    "widths", [(1, 1), (2, 0), (0, 3), (2, 2), (_N_PERIODIC, _N_PERIODIC)]
+)
+@pytest.mark.parametrize("chunks", [None, 2])
+def test_periodic_padding_matches_physical_field(position, widths, chunks):
     ds, grid = _periodic_position_grid()
+    da = ds[f"f_{position}"]
+    if chunks:
+        da = da.chunk(chunks)
     x = _PERIODIC_POINTS[position]
     left, right = widths
     halo_x = np.concatenate(
         [x[0] - np.arange(left, 0, -1), x, x[-1] + np.arange(1, right + 1)]
     )
-    result = pad(ds[f"f_{position}"], grid, padding_width={"X": widths})
+    result = pad(da, grid, padding_width={"X": widths})
+    if chunks:
+        assert result.chunks is not None
     np.testing.assert_allclose(result.values, _periodic_F(halo_x), atol=1e-12)
+
+
+def test_periodic_padding_outer_wider_than_axis_raises():
+    ds, grid = _periodic_position_grid()
+    with pytest.raises(ValueError, match="exceeds"):
+        pad(ds.f_outer, grid, padding_width={"X": (_N_PERIODIC + 1, 0)})
 
 
 def test_periodic_padding_inner_raises():
@@ -1261,7 +1275,7 @@ def test_periodic_padding_inner_raises():
         grid.diff(ds.f_inner, "X")
 
 
-def test_periodic_outer_to_center_and_back():
+def test_periodic_center_to_outer_and_outer_ufunc():
     # center -> outer pads the center data (unaffected); outer -> outer with a
     # halo (e.g. a custom grid ufunc) must now see the true periodic neighbours.
     ds, grid = _periodic_position_grid()

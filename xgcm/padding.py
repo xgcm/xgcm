@@ -604,11 +604,10 @@ def _pad_periodic_outer_inner(
         da,
         da.isel({dim: slice(1, 1 + right)}),
     ]
-    padded = xr.concat(pieces, dim=dim, coords="minimal", compat="override")
-    # match xarray.pad, which blanks the dimension coordinate in the halo
-    if dim in da.coords:
-        padded = padded.drop_vars(dim)
-    return padded
+    # `pad` strips coordinates before padding; drop any that remain defensively
+    # rather than concatenating a non-monotonic dimension coordinate.
+    pieces = [piece.drop_vars(dim, errors="ignore") for piece in pieces]
+    return xr.concat(pieces, dim=dim)
 
 
 def _pad_basic(
