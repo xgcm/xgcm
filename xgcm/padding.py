@@ -88,8 +88,9 @@ def _position_kind(position: str) -> str:
     return "center" if position == "center" else "edge"
 
 
-# Both fold mirrors reflect each field about the pole using its physical cell
-# coordinate, which is robust for every position -- including ``outer`` /
+# Both fold mirrors reflect each field about the pole using its grid position
+# (its cell coordinate, set by the axis position alone; no coordinate values
+# are read), which is robust for every position -- including ``outer`` /
 # symmetric memory (length N+1, with a duplicated endpoint) where a plain
 # reversal (+roll) would be off by one. With cell coordinate
 # ``x_k = k + offset`` (offset 0 on a left/outer face, 0.5 at a center, 1 on a
@@ -759,7 +760,7 @@ def _fold_north_halo(
     seam_position, seam_dim = grid.axes[seam_axis]._get_position_name(da)
 
     # --- pick the source rows along the fold (Y) axis -----------------------
-    # Reflect each halo row about the pole by its physical position, exactly as
+    # Reflect each halo row about the pole by its grid position, exactly as
     # the seam mirror below does along X. Rows are ordered north-to-further-south,
     # i.e. the correct order to concatenate above the interior.
     length = da.sizes[fold_dim]

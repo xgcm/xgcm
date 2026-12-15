@@ -348,7 +348,7 @@ def test_t_pivot_right_and_outer_match_nemo():
     (and the row above the pivot, ``jpj-1``, from ``jpj-2``). In xgcm's 0-based
     indexing that is: the first halo row of a ``right`` field reads stored row
     ``Ny-3``. An ``outer`` field (symmetric-memory layout, one extra row at
-    the bottom) reads the same physical row, index ``Ny-2``.
+    the bottom) reads the same grid row, index ``Ny-2``.
     """
     ds = xr.Dataset(
         coords={
@@ -692,21 +692,21 @@ def test_fold_pole_above_stored_rows_raises():
 
 # ---------------------------------------------------------------------------
 # Independent geometric consistency: tracer (center) and u (edge) must mirror
-# about the SAME physical pole line. We sample a generic field of physical x and
+# about the SAME pole line. We sample a generic field of grid position x and
 # check the fold halo equals that field evaluated at the mirrored location.
 # ---------------------------------------------------------------------------
 def test_center_and_edge_mirror_same_pole():
     """Center- and edge-staggered seam fields mirror about the same pole line.
 
-    Rather than assert index gymnastics, this samples a smooth physical profile
+    Rather than assert index gymnastics, this samples a smooth reference profile
     ``F(x)`` at cell centers (``i+0.5``) and cell edges (``i``) and checks each
-    field's fold halo equals ``F`` evaluated at the reflected physical location
+    field's fold halo equals ``F`` evaluated at the reflected grid position
     ``-x mod Nx``. Agreement proves both staggerings fold about one shared pole.
     """
     ds = xr.Dataset(
         coords={"xh": np.arange(Nx), "xl": np.arange(Nx), "yh": np.arange(Ny)}
     )
-    # physical seam coordinate: center i at i+0.5, left(edge) i at i
+    # seam grid position: center i at i+0.5, left(edge) i at i
     F = lambda x: np.sin(2 * np.pi * x / Nx) + 0.3 * np.cos(6 * np.pi * x / Nx)
     xc = np.arange(Nx) + 0.5
     xe = np.arange(Nx).astype(float)
@@ -726,7 +726,7 @@ def test_center_and_edge_mirror_same_pole():
     np.testing.assert_allclose(halo_u, F((-xe) % Nx), atol=1e-12)
 
 
-# Physical coordinate of index k at each position (cell i spans [i, i+1]).
+# Grid position (cell units) of index k at each position (cell i spans [i, i+1]).
 _POS_OFFSET = {"center": 0.5, "left": 0.0, "right": 1.0, "outer": 0.0, "inner": 1.0}
 _POS_LENGTH = {"center": 0, "left": 0, "right": 0, "outer": 1, "inner": -1}
 
@@ -739,7 +739,7 @@ def test_fold_halo_matches_mirrored_geometry(pivot, ypos, xpos):
 
     This is the 2-D, every-position analogue of
     ``test_center_and_edge_mirror_same_pole``: a field ``F(x, y)`` is sampled at
-    each position's physical coordinates, and each folded halo row must equal
+    each position's grid positions, and each folded halo row must equal
     ``F`` at the point reflected about the pole -- ``x -> 2*x_p - x (mod Nx)``,
     ``y -> 2*y_p - y`` with ``y_p = Ny`` (edge pivot) or ``Ny - 1/2`` (center
     pivot). It checks the geometry rather than re-deriving expected indices.
@@ -804,7 +804,7 @@ def test_outer_symmetric_memory():
 
     MOM6 "symmetric" memory stores cell-edge dims at the ``outer`` position, which
     duplicates the periodic endpoint. Using a smooth ``F(x, y)`` this checks the
-    ``v`` and ``q`` fold halos still land on the pole-mirrored physical locations.
+    ``v`` and ``q`` fold halos still land on the pole-mirrored grid positions.
     """
     # MOM6 "symmetric" memory uses the `outer` position (length N+1) for the
     # cell-edge dims xq/yq. Fold must mirror those about the pole correctly
