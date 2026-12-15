@@ -675,11 +675,17 @@ def _fold_north_halo(
     # the seam mirror below does along X. Rows are ordered north-to-further-south,
     # i.e. the correct order to concatenate above the interior.
     length = da.sizes[fold_dim]
-    src = _fold_source_indices(fold_position, pivot["fold"], length, width)
+    try:
+        src = _fold_source_indices(fold_position, pivot["fold"], length, width)
+    except ValueError as err:
+        raise ValueError(
+            f"Cannot fold {fold_dim!r} on fold axis {fold_axis!r} "
+            f"({pivot['fold']}-type pivot): {err}"
+        ) from None
     # The fold can only mirror rows that exist below it. A wider request would
     # need rows south of the array, so fail loudly instead of clamping.
     if src.size and src[-1] < 0:
-        n_available = int(src[0]) + 1
+        n_available = max(int(src[0]) + 1, 0)
         raise ValueError(
             f"North-fold halo width {width} requested on fold axis "
             f"{fold_axis!r} exceeds the {n_available} interior row(s) available "

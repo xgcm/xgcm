@@ -311,8 +311,8 @@ Every `Grid` operator that reaches across the northern edge — `grid.diff(ds.ss
 The value of `"fold"` names the **pivot**: the staggered grid position that the
 fold's fixed point (the pole) sits on. A C-grid stores variables at four kinds of
 position — tracer centers (T), cell corners (F), and the two velocity faces
-(U, V) — so there are four conventions, and the seam reflects each field about
-the pole that matches *its* position:
+(U, V) — so there are four conventions. Every field is reflected about the same
+pole, using its own position:
 
 ![The four north-fold pivot conventions](images/fold_pivots.png)
 

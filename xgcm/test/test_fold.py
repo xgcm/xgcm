@@ -817,22 +817,24 @@ def test_fold_with_simultaneous_seam_padding():
     np.testing.assert_allclose(out.isel(yh=-1).values, expected)
 
 
-@pytest.mark.parametrize("chunks", [{"xh": Nx, "xl": Nx}, {"xh": 3, "xl": 3}])
+@pytest.mark.parametrize(
+    "chunks", [{"xh": Nx, "xl": Nx}, {"xh": 3, "xl": 3}, {"yh": 2, "yq": 2}]
+)
 def test_fold_dask_matches_numpy(chunks):
     """The fold pad on dask-backed data stays lazy and matches the numpy result.
 
     Runs the same corner fold on eager and chunked datasets (including chunks that
-    split the seam axis) and asserts the output is a dask collection whose
-    computed values equal the numpy reference.
+    split the seam axis or the fold axis) and asserts the output is a dask
+    collection whose computed values equal the numpy reference.
     """
-    ds = _make_ds()
-    grid_np = _grid(ds, "corner")
-    expected = pad(ds.c, grid_np, padding_width={"Y": (0, 1)})
-
-    dsc = ds.chunk(chunks)
-    grid_da = _grid(dsc, "corner")
-    out = pad(dsc.c, grid_da, padding_width={"Y": (0, 1)})
     import dask
 
-    assert dask.is_dask_collection(out.data)
-    np.testing.assert_allclose(out.compute().values, expected.values)
+    ds = _make_ds()
+    grid_np = _grid(ds, "corner")
+    dsc = ds.chunk(chunks)
+    grid_da = _grid(dsc, "corner")
+    for name in ["c", "v"]:
+        expected = pad(ds[name], grid_np, padding_width={"Y": (0, 2)})
+        out = pad(dsc[name], grid_da, padding_width={"Y": (0, 2)})
+        assert dask.is_dask_collection(out.data)
+        np.testing.assert_allclose(out.compute().values, expected.values)
