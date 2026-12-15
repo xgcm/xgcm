@@ -58,6 +58,10 @@
 - Require pixi >= 0.82.1 and relax the pin on `pixi-build-python`
   ([#780](https://github.com/xgcm/xgcm/pull/780), [#772](https://github.com/xgcm/xgcm/pull/772)).
   By [Nick Hodgskin](https://github.com/VeckoTheGecko).
+- Upload coverage to Codecov with OIDC and fail CI on upload errors for in-repo runs, since
+  tokenless uploads from the protected `master` branch were being rejected without notice
+  ([#812](https://github.com/xgcm/xgcm/pull/812)).
+  By [Henri Drake](https://github.com/hdrake).
 
 ### Documentation
 
@@ -70,6 +74,10 @@
   position" for the index-space location a fold reflects about
   ([#810](https://github.com/xgcm/xgcm/pull/810)).
   By [Henri Drake](https://github.com/hdrake).
+- The transform notebook shows how to remap a concentration conservatively between depth
+  grids by weighting with layer thickness, and compares the result with linear
+  interpolation ([#781](https://github.com/xgcm/xgcm/pull/781)).
+  By [Himanshu Agrawal](https://github.com/Himanshuagrawal4).
 
 ### Bugfixes
 
