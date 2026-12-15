@@ -25,8 +25,7 @@
   `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a
   `ValueError`. Its halo would need the neighbouring face's other vector component, so the
   result was silently wrong. Pass the component as a vector,
-  `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use
-  `diff_2d_vector`/`interp_2d_vector`
+  `grid.diff({"X": u}, "X", other_component={"Y": v})`
   ([#806](https://github.com/xgcm/xgcm/pull/806), [#804](https://github.com/xgcm/xgcm/issues/804)).
   By [Henri Drake](https://github.com/hdrake).
 - Periodic padding of data at the `inner` position now raises a `ValueError`, and so do

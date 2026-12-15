@@ -103,7 +103,7 @@ class Grid:
             boundaries. The default (``None``)
             applies no boundary condition: operations that require padding along
             such an axis raise an informative error instead of silently wrapping.
-            (This is a change from xgcm < 1.0, where the grid defaulted to
+            (This is a change from xgcm < 0.10, where the grid defaulted to
             periodic. Pass ``padding='periodic'`` to recover the old behavior.)
 
             * None:  Do not apply any boundary conditions. Raise an error if
@@ -234,7 +234,7 @@ class Grid:
         padding_dict = self._map_kwargs_over_axes(padding, axes=all_axes)
         # Any axis without an explicit padding keeps ``None`` (no boundary
         # condition). Padding-requiring operations on such axes raise rather than
-        # silently wrapping, which was the pre-1.0 `periodic=True` default.
+        # silently wrapping, which was the pre-0.10 `periodic=True` default.
         # TODO: In the future we want this the only place where we store these.
         # TODO: This info needs to then be accessible to e.g. pad()
 
