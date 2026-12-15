@@ -5,17 +5,62 @@
 
 ### New Features
 
+- The north-fold padding accepts an optional `"pole"` key giving the pole's location
+  along each axis, e.g. `{"fold": "T", "pole": {"X": -0.5}}` for Oceananigans' T-pivot
+  grids. The pivot type only fixes the sublattice the pole lies on, and models differ on
+  where along each axis it sits. This also covers rolled grids and files that keep halo
+  rows ([#802](https://github.com/xgcm/xgcm/issues/802),
+  [#803](https://github.com/xgcm/xgcm/pull/803)).
+  By [Henri Drake](https://github.com/hdrake).
+
 ### Breaking Changes
 
-- Padding a staggered field as a scalar across a rotated face connection (e.g. `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a `ValueError`. Its halo would need the neighbouring face's other vector component, so the result was silently wrong. Pass the component as a vector, `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use `diff_2d_vector`/`interp_2d_vector` ([#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
+- Padding a `left` or `inner` fold-axis (Y) field across a Y-edge north-fold pivot
+  (`corner`/`F` or `V`) now raises a `ValueError`. Such a field does not store the row on
+  the fold line, and the halo xgcm used to return was two rows off. Grids that declared
+  MOM6/NEMO north-face velocities as `left` under `corner` should declare them `right`
+  (or `outer` for symmetric memory)
+  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+- Padding a staggered field as a scalar across a rotated face connection (e.g.
+  `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a
+  `ValueError`. Its halo would need the neighbouring face's other vector component, so the
+  result was silently wrong. Pass the component as a vector,
+  `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use
+  `diff_2d_vector`/`interp_2d_vector`
+  ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)).
+  By [Henri Drake](https://github.com/hdrake).
 
 ### Internal Changes
 
 ### Documentation
 
+- The executed `grid_metrics` notebook now retries its Zenodo example-data download
+  (up to 5 retries, 120 s timeout) instead of failing the strict docs build on a single
+  transient Zenodo timeout or 5xx error
+  ([#808](https://github.com/xgcm/xgcm/pull/808)).
+  By [Henri Drake](https://github.com/hdrake).
+
 ### Bugfixes
 
-- Face-connection halos are now built by matching staggered grid positions (each point's index plus its position's offset, in cell units) instead of by reversing array indices. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated (axis-swapping) connections, as were `left`/`right` fields across reversed connections and `outer` fields across any connection, which picked up the duplicated endpoint. Halo points the neighbouring face does not store (the shared edge of a right-to-right connection for a `left` field, the face corner at the end of a rotated connection) are now NaN instead of a value from the wrong point ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
+- Fix the north-fold halo along the fold (Y) axis for fields on the north cell faces
+  (`right` or `outer` Y position, e.g. NEMO's V and F points on a T-point fold)
+  under a Y-centered pivot (`center`/`T` or `U`). Their halo rows were two rows off.
+  The fold axis now reflects each row about the pole by its physical position, the same
+  way the seam (X) axis already did
+  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+  By [Henri Drake](https://github.com/hdrake).
+- Face-connection halos are now built by matching staggered grid positions (each point's
+  index plus its position's offset, in cell units) instead of by reversing array indices,
+  the same way as the north-fold mirrors
+  ([#801](https://github.com/xgcm/xgcm/pull/801)). Edge-staggered fields (corner points,
+  and the vector component along the edge) were one cell off across rotated
+  (axis-swapping) connections, as were `left`/`right` fields across reversed connections
+  and `outer` fields across any connection, which picked up the duplicated endpoint. Halo
+  points the neighbouring face does not store (the shared edge of a right-to-right
+  connection for a `left` field, the face corner at the end of a rotated connection) are
+  now NaN instead of a value from the wrong point
+  ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)).
+  By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
