@@ -118,19 +118,24 @@ def _fold_source_indices(
     north-to-further-south (see the note above ``_STAGGER_OFFSET``).
 
     Edge-type fields that stop one row short of the fold (``left``/``inner``
-    under an edge pivot) store no row *on* the fold line, so their first halo row
-    is its own (unstored) mirror. For these, xgcm keeps the Oceananigans-kernel
-    convention of treating the top stored row as the pole row, i.e. the field
-    folds about its top stored row rather than the tracer pole.
+    under an edge pivot) store no row *on* the fold line. Their first halo row is
+    then its own mirror image, whose value is not in the data, so this raises.
     """
     two_offset, delta = _STAGGER_OFFSET[position]
     n_cells = length - delta
     c = 0 if pivot_fold == "edge" else 1
     h = np.arange(width)
     src = 2 * n_cells - c - two_offset - (length + h)
-    if src.size and src[0] == length:
-        # first halo row lies on the fold line: Oceananigans convention
-        src = src - 2
+    if src.size and src[0] >= length:
+        raise ValueError(
+            f"A {position!r} fold-axis position cannot be folded about an "
+            f"edge-type pole: its stored rows stop one row short of the fold "
+            "line, so the first halo row lies on the fold and has no stored "
+            "mirror partner. Models that fold about a cell edge store that row: "
+            "declare the dimension as 'outer' (length N+1, e.g. Oceananigans "
+            "FPivot or MOM6 symmetric memory) or 'right' (north faces, e.g. "
+            "MOM6 or NEMO)."
+        )
     return src
 
 

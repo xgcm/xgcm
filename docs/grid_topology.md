@@ -264,7 +264,7 @@ ds = xr.Dataset(
         "x_c": ("x_c", np.arange(N)),
         "x_g": ("x_g", np.arange(N) - 0.5),
         "y_c": ("y_c", np.arange(N)),
-        "y_g": ("y_g", np.arange(N) - 0.5),
+        "y_g": ("y_g", np.arange(N) + 0.5),
     },
 )
 ds["sst"] = (("y_c", "x_c"), np.cos(2 * np.pi * np.arange(N) / N) + np.zeros((N, 1)))
@@ -273,7 +273,7 @@ grid = xgcm.Grid(
     ds,
     coords={
         "X": {"center": "x_c", "left": "x_g"},
-        "Y": {"center": "y_c", "left": "y_g"},
+        "Y": {"center": "y_c", "right": "y_g"},
     },
     padding={"X": "periodic", "Y": {"fold": "corner"}},
     autoparse_metadata=False,
@@ -334,10 +334,12 @@ that row skipped; on a Y-centered pivot, a field stored on the north cell faces
 (`right` or `outer`) has a top row half a cell *above* the line, so its first halo
 row mirrors its third-from-top stored row, as in NEMO's T-point fold.
 
-One convention is not a pure reflection: under a Y-edge pivot (`corner`/`v`), a
-`left` or `inner` Y field stops one row short of the fold line, so the line
-itself is not stored. xgcm then treats the field's top stored row as the pole
-row, following the Oceananigans kernels.
+Under a Y-edge pivot (`corner`/`v`), a `left` or `inner` Y field stops one row
+short of the fold line, so its first halo row would lie *on* the fold, where
+nothing is stored. Padding such a field across the fold raises an error. Models
+that fold about a cell edge store that row: declare the dimension `outer`
+(length N+1, as in Oceananigans' F-pivot grids or MOM6 symmetric memory) or
+`right` (north faces, as in MOM6 and NEMO).
 
 These four exhaust the possibilities — the pivot depends only on whether each
 axis lands on a cell center or a cell edge, and a center/edge pair on each of two

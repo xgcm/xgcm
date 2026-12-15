@@ -17,7 +17,10 @@
   (`right` or `outer` Y position, e.g. NEMO's V and F points or MOM6 symmetric memory)
   under a Y-centered pivot (`center`/`T` or `U`). Their halo rows were two rows off.
   The fold axis now reflects each row about the pole by its physical position, the same
-  way the seam (X) axis already did
+  way the seam (X) axis already did. Padding a `left` or `inner` Y field across a Y-edge
+  pivot (`corner`/`F` or `V`) now raises instead of filling the halo from rows two below
+  their mirror partners: such a field does not store the row on the fold line. Declare it
+  `outer` or `right` instead
   ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
   By [Henri Drake](https://github.com/hdrake).
 
