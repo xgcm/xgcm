@@ -1,12 +1,14 @@
 """Geometric checks of face-connection halos.
 
-Two faces of ``N x N`` cells are glued along one edge. Face 0's local
-coordinates are the physical ones; face 1's are an affine map ``A @ (x, y) + b``
-of them, with ``A`` a rotation or reflection chosen to match each kind of
-connection. Every field is sampled from a smooth physical field at its own grid
-points (vector components projected onto each face's local axes). A correct
-halo must then equal that same field evaluated at the halo point's physical
-location -- an oracle that does not depend on how the padding is implemented.
+Two faces of ``N x N`` cells are glued along one edge. Grid positions are in
+cell units (index plus the position's offset); no coordinate values are used.
+Face 0's local positions are the global ones; face 1's are an affine map
+``A @ (x, y) + b`` of them, with ``A`` a rotation or reflection chosen to match
+each kind of connection. Every field is sampled from a smooth reference field
+of global position at its own grid points (vector components projected onto
+each face's local axes). A correct halo must then equal that same field
+evaluated at the halo point's global position -- an oracle that does not depend
+on how the padding is implemented.
 
 Points the source face does not store (e.g. the shared edge of a right-to-right
 connection for a left-staggered field, or the face corner at the end of a
@@ -90,7 +92,7 @@ def _sample(kind, face, A, b, xs, ys):
     Y = M[1, 0] * x2 + M[1, 1] * y2 + o[1]
     if kind in ("c", "q"):
         return S(X, Y)
-    # project the physical vector onto the face's local axes (M is orthogonal)
+    # project the global vector onto the face's local axes (M is orthogonal)
     local = np.tensordot(M.T, np.stack([U(X, Y), V(X, Y)]), 1)
     return local[0] if kind == "u" else local[1]
 
@@ -146,7 +148,7 @@ def _connected_edges(fc):
 @pytest.mark.parametrize(
     "padding, fill_value", [("fill", np.nan), ("fill", 0.0), ("extend", None)]
 )
-def test_halo_matches_physical_field(case, kind, width, padding, fill_value):
+def test_halo_matches_reference_field(case, kind, width, padding, fill_value):
     # A non-NaN fill or `extend` on the unconnected edges must not leak into
     # the connected halo (where a stored value is missing it must be NaN).
     ds, grid, fc, A, b = _setup(case, padding, fill_value)

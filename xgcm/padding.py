@@ -104,11 +104,13 @@ def _connected_source_indices(
     source_len: int,
     mode: str,
 ) -> np.ndarray:
-    """Source indices at the same physical location as ``target_index``.
+    """Source indices at the same grid position as ``target_index``.
 
-    Positions are compared in half-cell units, x2 = 2*index + 2*offset (offset
-    0 on a left/outer face, 1/2 at a center, 1 on a right/inner face), on faces
-    of N cells. ``mode`` gives the map from target to source coordinate:
+    A point's grid position is its location along the axis in cell units,
+    x = index + offset, set by the axis position alone (no coordinate values
+    are read). Positions are compared in half-cell units, x2 = 2*index + 2*offset
+    (offset 0 on a left/outer face, 1/2 at a center, 1 on a right/inner face), on
+    faces of N cells. ``mode`` gives the map from target to source coordinate:
 
     - ``"right"``: across a right edge onto the source's left edge, x_s = x_t - N_t
     - ``"right_reversed"``: onto the source's right edge, x_s = N_s - (x_t - N_t)
@@ -117,7 +119,7 @@ def _connected_source_indices(
     - ``"same"`` / ``"flip"``: tangential, x_s = x_t or x_s = N_s - x_t
 
     Returns the source index of each target point (it may lie outside the
-    source's stored range, which callers mask out). Raises if a location falls
+    source's stored range, which callers mask out). Raises if a position falls
     between two stored source points (incompatible staggering).
     """
     # (2 * offset, delta) per position; a dim of length n spans N = n - delta cells
@@ -500,7 +502,7 @@ def _pad_face_connections(
                         target_pos, _ = grid.axes[axname]._get_position_name(target_da)
 
                         # Map each halo point to the source point at the same
-                        # physical location (see ``_connected_source_indices``),
+                        # grid position (see ``_connected_source_indices``),
                         # instead of reversing array indices: a plain index
                         # reversal is one cell off for left/right staggered dims.
                         n_target = target_da.sizes[target_dim] - 2 * width

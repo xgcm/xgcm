@@ -207,7 +207,9 @@ connection) or a three element tuple with the following contents
 face to the left edge of another face. A reversed connection connects
 left to left, or right to right.
 
-Halos across a connection are built by matching physical locations, so
+Halos across a connection are built by matching grid positions (each point's
+location in cell units, `index + offset`, set by its axis position; no
+coordinate values are used), so
 staggered fields (e.g. `left`-positioned velocities or corner points) line up
 correctly across reversed and rotated (axis-swapping) connections. A reversed
 same-axis connection is treated as a mirror image: only the direction normal to

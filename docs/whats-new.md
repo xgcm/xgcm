@@ -15,7 +15,7 @@
 
 ### Bugfixes
 
-- Face-connection halos are now built by matching physical locations. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated (axis-swapping) connections, as were `left`/`right` fields across reversed connections and `outer` fields across any connection, which picked up the duplicated endpoint. Halo points the neighbouring face does not store (the shared edge of a right-to-right connection for a `left` field, the face corner at the end of a rotated connection) are now NaN instead of a value from the wrong point ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
+- Face-connection halos are now built by matching staggered grid positions (each point's index plus its position's offset, in cell units) instead of by reversing array indices. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated (axis-swapping) connections, as were `left`/`right` fields across reversed connections and `outer` fields across any connection, which picked up the duplicated endpoint. Halo points the neighbouring face does not store (the shared edge of a right-to-right connection for a `left` field, the face corner at the end of a rotated connection) are now NaN instead of a value from the wrong point ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
