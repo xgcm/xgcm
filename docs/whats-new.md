@@ -11,6 +11,11 @@
 
 ### Documentation
 
+- The tripolar fold example notebook declares MOM6 and NEMO velocities on the north/east
+  cell faces, so it runs with the fold-axis check added in v0.10.2
+  ([#815](https://github.com/xgcm/xgcm/pull/815), [xgcm-examples#35](https://github.com/xgcm/xgcm-examples/pull/35)).
+  By [Henri Drake](https://github.com/hdrake).
+
 ### Bugfixes
 
 ## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
