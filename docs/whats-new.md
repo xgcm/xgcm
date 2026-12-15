@@ -13,6 +13,8 @@
 
 ### Bugfixes
 
+- Face-connection halos are now built by matching physical locations. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated connections, as were `left`/`right` fields across reversed connections. Locations the neighboring face does not store are now NaN, and padding a staggered vector component as a scalar across a rotated connection raises. By [Henri Drake](https://github.com/hdrake).
+
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
 

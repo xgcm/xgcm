@@ -96,6 +96,73 @@ _SEAM_POSITION = {
 }
 
 
+# Half-cell offset (in units of half a cell) of each grid position, and the
+# number of cells N implied by a dim of length n at that position (n - delta).
+def _half_offset_and_ncells(position: str, length: int) -> Tuple[int, int]:
+    two_offset, delta = _SEAM_POSITION[position]
+    return two_offset, length - delta
+
+
+def _connected_source_indices(
+    target_index: np.ndarray,
+    target_pos: str,
+    target_len: int,
+    source_pos: str,
+    source_len: int,
+    mode: str,
+    allow_padded: bool,
+    width: int = 0,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Source indices at the same physical location as ``target_index``.
+
+    Positions are compared in half-cell units, x2 = 2*index + 2*offset (offset
+    0 on a left/outer face, 1/2 at a center, 1 on a right/inner face), on faces
+    of N cells. ``mode`` gives the map from target to source coordinate:
+
+    - ``"right"``: across a right edge onto the source's left edge, x_s = x_t - N_t
+    - ``"right_reversed"``: onto the source's right edge, x_s = N_s - (x_t - N_t)
+    - ``"left"``: onto the source's right edge, x_s = N_s + x_t
+    - ``"left_reversed"``: onto the source's left edge, x_s = -x_t
+    - ``"same"`` / ``"flip"``: tangential, x_s = x_t or x_s = N_s - x_t
+
+    Returns ``(index, valid)``. ``valid`` is False where the source does not
+    store that location: outside the source interior (or, if ``allow_padded``,
+    outside its ``width``-padded extent). Invalid indices are clipped so they
+    can still be used to index; callers mask them out. Raises if a location
+    falls between two source points (incompatible staggering).
+    """
+    o_t, n_cells_t = _half_offset_and_ncells(target_pos, target_len)
+    o_s, n_cells_s = _half_offset_and_ncells(source_pos, source_len)
+    x_t = 2 * np.asarray(target_index) + o_t
+    N_t, N_s = 2 * n_cells_t, 2 * n_cells_s
+    if mode == "right":
+        x_s = x_t - N_t
+    elif mode == "right_reversed":
+        x_s = N_s - (x_t - N_t)
+    elif mode == "left":
+        x_s = N_s + x_t
+    elif mode == "left_reversed":
+        x_s = -x_t
+    elif mode == "same":
+        x_s = x_t
+    elif mode == "flip":
+        x_s = N_s - x_t
+    else:  # pragma: no cover
+        raise ValueError(f"Unknown connection mode {mode!r}")
+    if np.any((x_s - o_s) % 2):
+        raise ValueError(
+            f"Cannot pad across this face connection: a field at the "
+            f"{target_pos!r} position maps onto the source face's "
+            f"{source_pos!r} position, half a cell away from any stored point. "
+            f"Pad staggered vector components as a vector (``{{axis: da}}`` "
+            f"with ``other_component``)."
+        )
+    index = (x_s - o_s) // 2
+    lo, hi = (-width, source_len + width) if allow_padded else (0, source_len)
+    valid = (index >= lo) & (index < hi)
+    return np.clip(index, lo, hi - 1), valid
+
+
 def _seam_partner_indices(position: str, pivot_seam: str, length: int) -> np.ndarray:
     """Source indices mirroring a seam-axis dim about the pole (see note above)."""
     two_offset, delta = _SEAM_POSITION[position]
@@ -417,48 +484,89 @@ def _pad_face_connections(
 
                         # choose the source for padding
                         source_da = da_prepadded.isel({facedim: source_face})
-                        if isvector:
-                            if swap_axis:
-                                source_da = da_partner_prepadded.isel(
-                                    {facedim: source_face}
-                                )
-                                # adjust the dimension naming (only ever needed when swapping variables)
-                                source_da = _maybe_rename_grid_positions(
-                                    grid, source_da, target_da
-                                )
+                        if isvector and swap_axis:
+                            source_da = da_partner_prepadded.isel(
+                                {facedim: source_face}
+                            )
+
+                        # Grid positions of the source along the connected axis
+                        # (ortho) and, for a rotated seam, along the target's
+                        # axis (tangential). Read them before any renaming below.
+                        source_pos, _ = grid.axes[source_axis]._get_position_name(
+                            source_da
+                        )
+                        if swap_axis:
+                            tang_source_pos, _ = grid.axes[
+                                axname
+                            ]._get_position_name(source_da)
+
+                        if isvector and swap_axis:
+                            # adjust the dimension naming (only ever needed when swapping variables)
+                            source_da = _maybe_rename_grid_positions(
+                                grid, source_da, target_da
+                            )
 
                         _, source_dim = grid.axes[source_axis]._get_position_name(
                             source_da
                         )
+                        target_pos, _ = grid.axes[axname]._get_position_name(
+                            target_da
+                        )
 
-                        # I guess this could be more elegant. Basically I only want to replace the
-                        # unpadded part of the source/target, since padding methods could be different for
-                        # different axes...
-                        # I am thinking about how to make this easier later
+                        # Map each halo point to the source point at the same
+                        # physical location (see ``_connected_source_indices``),
+                        # instead of reversing array indices: a plain index
+                        # reversal is one cell off for left/right staggered dims.
+                        n_target = target_da.sizes[target_dim] - 2 * width
+                        n_source = source_da.sizes[source_dim] - 2 * width
                         if is_right:
-                            # the right connection should be padded with the leftmost index
-                            # of the source unless reverse is true
-                            if reverse:
-                                source_slice_index = slice(-2 * width, -width)
-                            else:
-                                source_slice_index = slice(width, 2 * width)
-
+                            halo = np.arange(n_target, n_target + width)
                             target_slice_index = slice(0, -width)
-
                         else:
-                            # the left connection should be padded with the rightmost index
-                            # of the source unless reverse is true
-                            if reverse:
-                                source_slice_index = slice(width, 2 * width)
-                            else:
-                                source_slice_index = slice(-2 * width, -width)
-
+                            halo = np.arange(-width, 0)
                             target_slice_index = slice(width, None)
+                        ortho_index, ortho_valid = _connected_source_indices(
+                            halo,
+                            target_pos,
+                            n_target,
+                            source_pos,
+                            n_source,
+                            mode=("right" if is_right else "left")
+                            + ("_reversed" if reverse else ""),
+                            allow_padded=False,
+                        )
+                        source_slice = source_da.isel(
+                            {source_dim: ortho_index + width}
+                        ).where(xr.DataArray(ortho_valid, dims=[source_dim]))
 
-                        # after all this logic, start slicing
-                        # we get the appropriate slice to add and
-                        # remove the previously padded values from the target
-                        source_slice = source_da.isel({source_dim: source_slice_index})
+                        if swap_axis:
+                            # tangential dims: target along `source_axis`, source
+                            # along `axname`; reversed unless the connection is
+                            _, tang_target_dim = grid.axes[
+                                source_axis
+                            ]._get_position_name(target_da)
+                            tang_target_pos, _ = grid.axes[
+                                source_axis
+                            ]._get_position_name(target_da)
+                            _, tang_source_dim = grid.axes[
+                                axname
+                            ]._get_position_name(source_da)
+                            n_tt = target_da.sizes[tang_target_dim] - 2 * width
+                            n_ts = source_da.sizes[tang_source_dim] - 2 * width
+                            tang_index, tang_valid = _connected_source_indices(
+                                np.arange(-width, n_tt + width),
+                                tang_target_pos,
+                                n_tt,
+                                tang_source_pos,
+                                n_ts,
+                                mode="same" if reverse else "flip",
+                                allow_padded=True,
+                                width=width,
+                            )
+                            source_slice = source_slice.isel(
+                                {tang_source_dim: tang_index + width}
+                            ).where(xr.DataArray(tang_valid, dims=[tang_source_dim]))
+
                         target_slice = target_da.isel({target_dim: target_slice_index})
 
                         # swap dimension names to target when axis is swapped
@@ -468,31 +576,15 @@ def _pad_face_connections(
                                 source_dim,
                                 target_dim,
                             )
-                        # At this point any addition should have a fixed set of orthogonal/tangential dimensions
-                        ortho_dim = target_dim
-                        tangential_dim = source_dim
 
-                        # Orthogonal flip
-                        if reverse:
-                            source_slice = source_slice.isel(
-                                {ortho_dim: slice(None, None, -1)}
-                            )
-                            if isvector:
-                                if vectoraxis == axname:
-                                    # If the input is an orthogonal vector this flip needs
-                                    # to be accompanied by a sign change
-                                    source_slice = -source_slice
-
-                        # Tangential flip
-                        if swap_axis and not reverse:
-                            source_slice = source_slice.isel(
-                                {tangential_dim: slice(None, None, -1)}
-                            )
-                            # If the input is a tangential vector this flip needs
-                            # to be accompanied by a sign change
-                            if isvector:
-                                if vectoraxis != axname:
-                                    source_slice = -source_slice
+                        # Sign changes for vector components. A reversed seam
+                        # flips the component normal to it; a rotated, unreversed
+                        # seam flips the component tangential to it.
+                        if isvector:
+                            if reverse and vectoraxis == axname:
+                                source_slice = -source_slice
+                            if swap_axis and not reverse and vectoraxis != axname:
+                                source_slice = -source_slice
 
                         source_slice = source_slice.squeeze()
 
