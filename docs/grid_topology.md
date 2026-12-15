@@ -346,7 +346,8 @@ domain apart (the stars above). Whether the pole sits on a cell edge or a cell
 center in X sets their zonal location; whether it sits on an edge or center in Y
 sets the meridional location of the fold line: the top edge of the tracer cells
 (`corner`/`v`) or the centers of the top tracer row (`center`/`u`). Every field
-is reflected about that same line using its own physical Y position, exactly as
+is reflected about that same line using its own grid position in Y (index plus
+the position's offset, in cell units), exactly as
 along X. A field whose topmost row lies *on* the fold line (a redundant row) has
 that row skipped; on a Y-centered pivot, a field stored on the north cell faces
 (`right` or `outer`) has a top row half a cell *above* the line, so its first halo
@@ -397,7 +398,7 @@ For example, NEMO and Oceananigans both use a T pivot, so both put the poles on
 the centres of two top-row cells. NEMO's are the centres of columns `0` and
 `Nx/2` (`x = 0.5` and `Nx/2 + 0.5`), while Oceananigans' are the centres of
 columns `Nx - 1` and `Nx/2 - 1` (`x = -0.5` and `Nx/2 - 0.5`). Folding the top
-row at its poles shows which columns are the same physical point:
+row at its poles shows which columns the fold identifies as the same point:
 
 ![Pole columns of NEMO and Oceananigans T pivots](images/fold_pole_columns.png)
 
