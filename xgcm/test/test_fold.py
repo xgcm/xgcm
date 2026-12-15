@@ -347,8 +347,8 @@ def test_t_pivot_right_and_outer_match_nemo():
     T-point pivot its ``lbc_nfd`` fills the halo row ``jpj`` from row ``jpj-3``
     (and the row above the pivot, ``jpj-1``, from ``jpj-2``). In xgcm's 0-based
     indexing that is: the first halo row of a ``right`` field reads stored row
-    ``Ny-3``. MOM6 symmetric memory (``outer``, one extra row at the bottom)
-    reads the same physical row, index ``Ny-2``.
+    ``Ny-3``. An ``outer`` field (symmetric-memory layout, one extra row at
+    the bottom) reads the same physical row, index ``Ny-2``.
     """
     ds = xr.Dataset(
         coords={
