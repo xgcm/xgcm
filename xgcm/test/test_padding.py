@@ -1206,9 +1206,10 @@ class TestPaddingFaceConnection:
 
 
 # Periodic padding by grid position. Each field samples a smooth periodic F at
-# its own physical points (center i+1/2, left i, right i+1, outer i for
-# i = 0..N, inner i for i = 1..N-1), so a correct halo equals F at the halo's
-# physical location -- independent of how the padding is implemented.
+# its own grid positions in cell units (center i+1/2, left i, right i+1, outer i
+# for i = 0..N, inner i for i = 1..N-1; no coordinate values are used), so a
+# correct halo equals F at the halo's grid position -- independent of how the
+# padding is implemented.
 _N_PERIODIC = 6
 _PERIODIC_POINTS = {
     "center": np.arange(_N_PERIODIC) + 0.5,
@@ -1243,7 +1244,7 @@ def _periodic_position_grid():
     "widths", [(1, 1), (2, 0), (0, 3), (2, 2), (_N_PERIODIC, _N_PERIODIC)]
 )
 @pytest.mark.parametrize("chunks", [None, 2])
-def test_periodic_padding_matches_physical_field(position, widths, chunks):
+def test_periodic_padding_matches_reference_field(position, widths, chunks):
     ds, grid = _periodic_position_grid()
     da = ds[f"f_{position}"]
     if chunks:

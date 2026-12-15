@@ -610,8 +610,8 @@ def test_fold_dask_matches_numpy(chunks):
 
 def test_outer_symmetric_memory_seam_and_fold_padded_together():
     """Padding the periodic seam and the north fold together on MOM6 symmetric
-    (``outer``) memory: every halo point equals the physical field at the
-    location it represents (folded about the pole, then wrapped with period
+    (``outer``) memory: every halo point equals the reference field at the
+    grid position it represents (folded about the pole, then wrapped with period
     ``Nx``, skipping the duplicated endpoint)."""
     ds = xr.Dataset(
         coords={
