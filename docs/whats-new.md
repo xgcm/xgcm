@@ -1,6 +1,19 @@
 # What's New
 
-## v0.10.2 (unreleased) {#whats-new-0-10-2}
+## v0.10.3 (unreleased) {#whats-new-0-10-3}
+
+
+### New Features
+
+### Breaking Changes
+
+### Internal Changes
+
+### Documentation
+
+### Bugfixes
+
+## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
 
 
 ### New Features
