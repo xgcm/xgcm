@@ -358,7 +358,8 @@ units, with tracer cell `i` spanning `[i, i+1]` on each axis. By default xgcm
 puts the poles at:
 
 - **X:** `0` for an edge pivot (`corner`/`u`) or `0.5` for a center pivot
-  (`center`/`v`), with the second pole half the zonal period away. This matches
+  (`center`/`v`), with the second pole half the zonal period away (tripolar
+  grids have an even number of columns, so both poles lie on the same sublattice). This matches
   MOM6, NEMO, and Oceananigans' F- and U-pivot grids.
 - **Y:** the top edge of the tracer cells, `N`, for an edge pivot, or the centers
   of the top tracer row, `N - 0.5`, for a center pivot, where `N` is the number
@@ -371,10 +372,12 @@ center. Some cases that need it:
 | Data | Fold padding |
 |---|---|
 | Oceananigans `TPivot` (poles half a cell west of NEMO's) | `{"fold": "T", "pole": {"X": -0.5}}` |
-| A grid rolled east by `r` columns | `{"fold": "F", "pole": {"X": r}}` |
+| A grid rolled by `r` columns (`np.roll(data, r, axis=x)`, index `i` → `i + r`) | `{"fold": "F", "pole": {"X": r}}` |
 | A NEMO T-pivot file that keeps its halo row `jpj` (`N` rows stored) | `{"fold": "T", "pole": {"Y": N - 1.5}}` |
 
-Every field is then reflected about that pole: a point at `(x, y)` takes its value
+Coordinates count from the first *stored* index, so slicing a dataset (or keeping
+NEMO's two cyclic halo columns, which must be trimmed anyway for the X axis to be
+periodic) moves the pole. Every field is then reflected about that pole: a point at `(x, y)` takes its value
 from `(2 x_p - x, 2 y_p - y)`. If a halo row's mirror partner is not stored, for
 instance because the pole lies above the top stored row, padding raises an error.
 

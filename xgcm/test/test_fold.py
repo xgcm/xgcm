@@ -278,7 +278,7 @@ def test_inner_seam_position_center_pivot_raises(pivot):
         padding={"X": "periodic", "Y": {"fold": pivot}},
         autoparse_metadata=False,
     )
-    with pytest.raises(NotImplementedError, match="inner.*incompatible|incompatible"):
+    with pytest.raises(NotImplementedError, match="does not store"):
         pad(ds.f, grid, padding_width={"Y": (0, 1)})
 
 
@@ -503,10 +503,11 @@ def test_default_t_pole_differs_from_oceananigans():
 
 
 def test_fold_nemo_untrimmed_halo_row_with_explicit_pole():
-    """A NEMO T-pivot field that keeps its halo row ``jpj`` folds about ``Ny-1.5``.
+    """A NEMO T-pivot field that keeps its halo row ``jpj`` folds about ``N - 1.5``.
 
-    With the halo row kept, the pivot T row is the second from the top, so the
-    default pole (top row) is wrong; an explicit ``pole`` fixes it, and the halo
+    With the halo row kept (``N = Ny + 1`` stored rows), the pivot T row is the
+    second from the top, at ``Y = N - 1.5 = Ny - 0.5``, so the default pole (top
+    row) is wrong; an explicit ``pole`` fixes it, and the halo
     the fold appends equals what ``lbc_nfd`` would write one row further up.
     """
     rng = np.random.default_rng(3)
@@ -570,6 +571,115 @@ def test_fold_bad_pole_raises(pivot, pole, match):
     at ``Grid`` construction."""
     with pytest.raises(ValueError, match=match):
         _model_grid("center", "center", Ny, pivot, pole)
+
+
+def test_fold_pole_below_stored_rows_raises():
+    """A pole so far south that the first halo row mirrors below row 0 raises
+    with a message about the pole, not about the halo width."""
+    f, grid = _model_grid("center", "center", Ny, "T", pole={"Y": 0.5})
+    with pytest.raises(ValueError, match="below the first stored row"):
+        pad(f, grid, padding_width={"Y": (0, 1)})
+
+
+def test_fold_inner_seam_with_explicit_edge_pole_raises():
+    """An ``inner`` seam field whose mirror lands on its missing endpoint raises,
+    with the geometry in the message (also for an explicit edge-type pole)."""
+    ds = xr.Dataset(
+        coords={"xh": np.arange(Nx), "xi": np.arange(Nx - 1), "yh": np.arange(Ny)}
+    )
+    ds["f"] = (("yh", "xi"), np.zeros((Ny, Nx - 1)))
+    grid = Grid(
+        ds,
+        coords={"X": {"center": "xh", "inner": "xi"}, "Y": {"center": "yh"}},
+        padding={"X": "periodic", "Y": {"fold": "F", "pole": {"X": -3}}},
+        autoparse_metadata=False,
+    )
+    with pytest.raises(NotImplementedError, match="mirrors about the pole"):
+        pad(ds.f, grid, padding_width={"Y": (0, 1)})
+
+
+def test_fold_per_call_fold_spec_must_match_grid():
+    """A per-call fold spec that differs from the grid's raises instead of being
+    silently ignored; the grid's own spec is accepted."""
+    f, grid = _model_grid("center", "center", Ny, "T")
+    with pytest.raises(ValueError, match="only be set when constructing"):
+        pad(
+            f,
+            grid,
+            padding_width={"Y": (0, 1)},
+            padding={"Y": {"fold": "T", "pole": {"X": -0.5}}},
+        )
+    out = pad(f, grid, padding_width={"Y": (0, 1)}, padding={"Y": {"fold": "T"}})
+    ref = pad(f, grid, padding_width={"Y": (0, 1)})
+    np.testing.assert_array_equal(out.values, ref.values)
+
+
+def test_fold_pole_overflow_raises_valueerror():
+    """A pole too large for a float fails validation with a ValueError."""
+    with pytest.raises(ValueError, match="half-integer"):
+        _model_grid("center", "center", Ny, "F", pole={"X": 10**400})
+
+
+_POLE_SHIFTS = {"X": [-3, 0, 5, Nx + 2], "Y": [0, -1, -2]}
+
+
+@pytest.mark.parametrize("pivot", ["center", "corner", "U", "V"])
+@pytest.mark.parametrize("ypos", ["center", "left", "right", "outer", "inner"])
+@pytest.mark.parametrize("xpos", ["center", "left", "right", "outer", "inner"])
+def test_fold_explicit_poles_match_mirrored_geometry(pivot, ypos, xpos):
+    """With explicit poles anywhere on the pivot's sublattice -- negative, past
+    ``Nx``, or rows below the top -- every halo row equals ``F`` sampled at the
+    point reflected about the pole, and padding raises exactly when that point
+    is not stored."""
+    roles = _resolve_pivot(pivot, "Y", "X")
+    xdim = "xh" if xpos == "center" else "xp"
+    ydim = "yh" if ypos == "center" else "yp"
+    x = np.arange(Nx + _POS_LENGTH[xpos]) + _POS_OFFSET[xpos]
+    y = np.arange(Ny + _POS_LENGTH[ypos]) + _POS_OFFSET[ypos]
+
+    def F(x, y):
+        return np.sin(2 * np.pi * x / Nx) + 0.3 * np.cos(6 * np.pi * x / Nx) + 0.1 * y
+
+    width = 2
+    for dx in _POLE_SHIFTS["X"]:
+        for dy in _POLE_SHIFTS["Y"]:
+            x_pole = (0.0 if roles["seam"] == "edge" else 0.5) + dx
+            y_pole = (Ny if roles["fold"] == "edge" else Ny - 0.5) + dy
+            ds = xr.Dataset(
+                coords={
+                    "xh": np.arange(Nx),
+                    "yh": np.arange(Ny),
+                    xdim: np.arange(x.size),
+                    ydim: np.arange(y.size),
+                }
+            )
+            ds["f"] = ((ydim, xdim), F(x[None, :], y[:, None]))
+            grid = Grid(
+                ds,
+                coords={
+                    "X": {"center": "xh", xpos: xdim},
+                    "Y": {"center": "yh", ypos: ydim},
+                },
+                padding={
+                    "X": "periodic",
+                    "Y": {"fold": pivot, "pole": {"X": x_pole, "Y": y_pole}},
+                },
+                autoparse_metadata=False,
+            )
+            y_halo = y[-1] + 1 + np.arange(width)
+            x_src = (2 * x_pole - x) % Nx
+            y_src = 2 * y_pole - y_halo
+            stored_x = np.isin(np.round(x_src, 6), np.round(x % Nx, 6)).all()
+            stored_y = np.isin(y_src, y).all()
+            if not (stored_x and stored_y):
+                with pytest.raises((ValueError, NotImplementedError)):
+                    pad(ds.f, grid, padding_width={"Y": (0, width)})
+                continue
+            halo = pad(ds.f, grid, padding_width={"Y": (0, width)}).isel(
+                {ydim: slice(-width, None)}
+            )
+            expected = F(x_src[None, :], y_src[:, None])
+            np.testing.assert_allclose(halo.values, expected, atol=1e-12)
 
 
 def test_fold_pole_above_stored_rows_raises():

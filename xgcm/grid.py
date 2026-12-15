@@ -446,14 +446,14 @@ class Grid:
                 "pivot": padding["fold"],
                 "south": padding["south"],
                 "pole": padding["pole"],
+                # resolved (and validated) now, so a bad pole fails at construction
+                "resolved_pole": _resolve_pole(
+                    padding["pole"],
+                    _resolve_pivot(padding["fold"], axname, seam_candidates[0]),
+                    axname,
+                    seam_candidates[0],
+                ),
             }
-            # check the pole now so a bad one fails at construction
-            _resolve_pole(
-                padding["pole"],
-                _resolve_pivot(padding["fold"], axname, seam_candidates[0]),
-                axname,
-                seam_candidates[0],
-            )
 
         if self._folds and self._face_connections is not None:
             raise NotImplementedError(
