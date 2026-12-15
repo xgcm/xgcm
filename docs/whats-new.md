@@ -11,6 +11,11 @@
 
 ### Documentation
 
+- The executed `grid_metrics` notebook now retries its Zenodo example-data download
+  (up to 5 retries, 120 s timeout) instead of failing the strict docs build on a single
+  transient Zenodo timeout or 5xx error.
+  By [Henri Drake](https://github.com/hdrake).
+
 ### Bugfixes
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
