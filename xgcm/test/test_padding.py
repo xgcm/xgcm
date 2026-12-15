@@ -855,3 +855,99 @@ class TestPaddingFaceConnection:
             )
             if di in padded_simple.coords:
                 xr.testing.assert_allclose(padded_complex[di], padded_simple[di])
+
+
+# Periodic padding by grid position. Each field samples a smooth periodic F at
+# its own grid positions in cell units (center i+1/2, left i, right i+1, outer i
+# for i = 0..N, inner i for i = 1..N-1; no coordinate values are used), so a
+# correct halo equals F at the halo's grid position -- independent of how the
+# padding is implemented.
+_N_PERIODIC = 6
+_PERIODIC_POINTS = {
+    "center": np.arange(_N_PERIODIC) + 0.5,
+    "left": np.arange(_N_PERIODIC) * 1.0,
+    "right": np.arange(1, _N_PERIODIC + 1) * 1.0,
+    "outer": np.arange(_N_PERIODIC + 1) * 1.0,
+    "inner": np.arange(1, _N_PERIODIC) * 1.0,
+}
+
+
+def _periodic_F(x):
+    return np.sin(2 * np.pi * x / _N_PERIODIC) + 0.3 * np.cos(
+        4 * np.pi * x / _N_PERIODIC
+    )
+
+
+def _periodic_position_grid():
+    ds = xr.Dataset(coords={f"x_{p}": x for p, x in _PERIODIC_POINTS.items()})
+    for p, x in _PERIODIC_POINTS.items():
+        ds[f"f_{p}"] = (f"x_{p}", _periodic_F(x))
+    grid = Grid(
+        ds,
+        coords={"X": {p: f"x_{p}" for p in _PERIODIC_POINTS}},
+        padding="periodic",
+        autoparse_metadata=False,
+    )
+    return ds, grid
+
+
+@pytest.mark.parametrize("position", ["center", "left", "right", "outer"])
+@pytest.mark.parametrize(
+    "widths", [(1, 1), (2, 0), (0, 3), (2, 2), (_N_PERIODIC, _N_PERIODIC)]
+)
+@pytest.mark.parametrize("chunks", [None, 2])
+def test_periodic_padding_matches_reference_field(position, widths, chunks):
+    ds, grid = _periodic_position_grid()
+    da = ds[f"f_{position}"]
+    if chunks:
+        da = da.chunk(chunks)
+    x = _PERIODIC_POINTS[position]
+    left, right = widths
+    halo_x = np.concatenate(
+        [x[0] - np.arange(left, 0, -1), x, x[-1] + np.arange(1, right + 1)]
+    )
+    result = pad(da, grid, padding_width={"X": widths})
+    if chunks:
+        assert result.chunks is not None
+    np.testing.assert_allclose(result.values, _periodic_F(halo_x), atol=1e-12)
+
+
+def test_periodic_padding_outer_wider_than_axis_raises():
+    ds, grid = _periodic_position_grid()
+    with pytest.raises(ValueError, match="exceeds"):
+        pad(ds.f_outer, grid, padding_width={"X": (_N_PERIODIC + 1, 0)})
+
+
+def test_periodic_padding_inner_raises():
+    # `inner` omits the face at the periodic boundary, so there is no stored
+    # value for the halo: raise rather than wrap with the wrong period.
+    ds, grid = _periodic_position_grid()
+    with pytest.raises(ValueError, match="'inner' position"):
+        pad(ds.f_inner, grid, padding_width={"X": (1, 1)})
+    with pytest.raises(ValueError, match="'inner' position"):
+        grid.diff(ds.f_inner, "X")
+
+
+def test_periodic_center_to_outer_and_outer_ufunc():
+    # center -> outer pads the center data (unaffected); outer -> outer with a
+    # halo (e.g. a custom grid ufunc) must now see the true periodic neighbours.
+    ds, grid = _periodic_position_grid()
+    xo = _PERIODIC_POINTS["outer"]
+    diff = grid.diff(ds.f_center, "X", to="outer")
+    np.testing.assert_allclose(
+        diff.values, _periodic_F(xo + 0.5) - _periodic_F(xo - 0.5), atol=1e-12
+    )
+
+    def centered_diff(a):
+        return 0.5 * (a[..., 2:] - a[..., :-2])
+
+    result = grid.apply_as_grid_ufunc(
+        centered_diff,
+        ds.f_outer,
+        axis=[("X",)],
+        signature="(X:outer)->(X:outer)",
+        padding_width={"X": (1, 1)},
+    )
+    np.testing.assert_allclose(
+        result.values, 0.5 * (_periodic_F(xo + 1) - _periodic_F(xo - 1)), atol=1e-12
+    )

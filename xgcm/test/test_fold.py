@@ -1042,3 +1042,40 @@ def test_fold_dask_matches_numpy(chunks):
         out = pad(dsc[name], grid_da, padding_width={"Y": (0, 2)})
         assert dask.is_dask_collection(out.data)
         np.testing.assert_allclose(out.compute().values, expected.values)
+
+
+def test_outer_symmetric_memory_seam_and_fold_padded_together():
+    """Padding the periodic seam and the north fold together on MOM6 symmetric
+    (``outer``) memory: every halo point equals the reference field at the
+    grid position it represents (folded about the pole, then wrapped with period
+    ``Nx``, skipping the duplicated endpoint)."""
+    ds = xr.Dataset(
+        coords={
+            "xh": np.arange(Nx),
+            "xq": np.arange(Nx + 1),
+            "yh": np.arange(Ny),
+            "yq": np.arange(Ny + 1),
+        }
+    )
+    # corner pivot: pole at x = 0 (mirror x -> -x) on the top edge y = Ny
+    F = lambda x, y: (
+        np.sin(2 * np.pi * x / Nx) + 0.3 * np.cos(4 * np.pi * x / Nx) + 0.5 * y
+    )
+    xq, yq = np.arange(Nx + 1), np.arange(Ny + 1)
+    ds["q"] = (("yq", "xq"), F(xq[None, :], yq[:, None]))
+    grid = Grid(
+        ds,
+        coords={
+            "X": {"center": "xh", "outer": "xq"},
+            "Y": {"center": "yh", "outer": "yq"},
+        },
+        padding={"X": "periodic", "Y": {"fold": "corner"}},
+        autoparse_metadata=False,
+    )
+    out = pad(ds.q, grid, padding_width={"X": (2, 3), "Y": (0, 2)}).values
+    x = np.arange(-2, Nx + 1 + 3)
+    y = np.arange(Ny + 1 + 2)
+    # a halo row above the fold at y = Ny + k sits at the mirror of y = Ny - k
+    y_phys = np.where(y > Ny, 2 * Ny - y, y)
+    x_phys = np.where(y[:, None] > Ny, -x[None, :], x[None, :])
+    np.testing.assert_allclose(out, F(x_phys, y_phys[:, None] + 0 * x_phys), atol=1e-12)
