@@ -207,6 +207,24 @@ connection) or a three element tuple with the following contents
 face to the left edge of another face. A reversed connection connects
 left to left, or right to right.
 
+Halos across a connection are built by matching grid positions (each point's
+location in cell units, `index + offset`, set by its axis position; no
+coordinate values are used), so
+staggered fields (e.g. `left`-positioned velocities or corner points) line up
+correctly across reversed and rotated (axis-swapping) connections. A reversed
+same-axis connection is treated as a mirror image: only the direction normal to
+the shared edge flips, and so does the normal vector component. An unreversed
+rotated connection is a 90° rotation: the order along the shared edge flips,
+and so does the tangential vector component.
+
+A halo point whose location is not stored on the neighbouring face is set to
+NaN, whatever `padding`/`fill_value` the grid uses elsewhere. This happens on
+the shared edge of a right-to-right connection for a `left` field (neither face
+stores its right edge), and at the face corner at the end of a rotated
+connection for a field that is edge-staggered along the edge. Staggered vector
+components must be padded as vectors (`{axis: da}` with `other_component`);
+padding one as a scalar across a rotated connection raises an error.
+
 !!! note
     We may consider adding standard `face_connections` dictionaries for common
     models (e.g. MITgcm, GEOS, etc.) as a convenience within xgcm. If you would
