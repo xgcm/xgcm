@@ -15,7 +15,7 @@ import pytest
 import xarray as xr
 
 from xgcm import Grid
-from xgcm.padding import _resolve_pivot, pad
+from xgcm.padding import _resolve_pivot, _seam_partner_indices, pad
 
 Nx, Ny = 8, 5
 
@@ -278,7 +278,7 @@ def test_inner_seam_position_center_pivot_raises(pivot):
         padding={"X": "periodic", "Y": {"fold": pivot}},
         autoparse_metadata=False,
     )
-    with pytest.raises(NotImplementedError, match="inner.*incompatible|incompatible"):
+    with pytest.raises(NotImplementedError, match="does not store"):
         pad(ds.f, grid, padding_width={"Y": (0, 1)})
 
 
@@ -376,10 +376,10 @@ def test_t_pivot_right_and_outer_match_nemo():
 # ---------------------------------------------------------------------------
 # Model oracles: the halos the models' own fold kernels write
 # ---------------------------------------------------------------------------
-def _model_grid(xpos, ypos, ny, pivot):
+def _model_grid(xpos, ypos, ny, pivot, pole=None):
     """A dataset with one random field ``f`` at (xpos, ypos) and its grid."""
     rng = np.random.default_rng(0)
-    lx = Nx + {"center": 0, "left": 0, "right": 0}[xpos]
+    lx = Nx + (1 if xpos == "outer" else 0)
     ly = ny + {"center": 0, "left": 0, "right": 0, "outer": 1}[ypos]
     ds = xr.Dataset(
         coords={"xh": np.arange(Nx), "yh": np.arange(ny), "xf": np.arange(lx)}
@@ -394,19 +394,20 @@ def _model_grid(xpos, ypos, ny, pivot):
             "X": {"center": "xh", xpos: xdim},
             "Y": {"center": "yh", ypos: ydim},
         },
-        padding={"X": "periodic", "Y": {"fold": pivot}},
+        padding={"X": "periodic", "Y": {"fold": pivot, "pole": pole or {}}},
         autoparse_metadata=False,
     )
     return ds.f, grid
 
 
 def _oceananigans_halo(a, loc, pivot, nhalo):
-    """North halo written by Oceananigans' zipper kernels (FPivot / UPivot).
+    """North halo written by Oceananigans' zipper kernels (F/U/T pivots).
 
     Transcribed from ``fill_halo_regions_fpivotzipper.jl`` and
     ``fill_halo_regions_upivotzipper.jl`` (1-based ``A[i, j]``). Face-in-y has
     ``Ny + 1`` rows under ``FaceFolded`` (F pivot) and ``Ny`` under
-    ``CenterFolded`` (U pivot).
+    ``CenterFolded`` (U and T pivots). ``TPivot`` shifts the U-pivot column
+    mirror by ``pivot_shift = -1``.
     """
     ly, nx = a.shape
     ny = ly - 1 if (pivot == "F" and loc[1] == "F") else ly
@@ -420,27 +421,31 @@ def _oceananigans_halo(a, loc, pivot, nhalo):
             if pivot == "F":
                 ip = nx + 1 - i if loc[0] == "C" else (nx - i + 2 - 1) % nx + 1
                 out[j - 1, i - 1] = A(ip, ny + 1 - j)
-            else:  # UPivot (shift s = 0)
-                ip = (nx - i + (1 if loc[0] == "C" else 2) - 1) % nx + 1
+            else:  # UPivot (shift s = 0) and TPivot (s = -1)
+                sh = -1 if pivot == "T" else 0
+                ip = (nx - i + (1 if loc[0] == "C" else 2) + sh - 1) % nx + 1
                 out[j - 1, i - 1] = A(ip, ny - j if loc[1] == "C" else ny - j + 1)
     return out
 
 
-@pytest.mark.parametrize("pivot", ["F", "U"])
+@pytest.mark.parametrize("pivot", ["F", "U", "T"])
 @pytest.mark.parametrize("loc", [("C", "C"), ("F", "C"), ("C", "F"), ("F", "F")])
 def test_fold_matches_oceananigans_kernels(pivot, loc):
     """xgcm's fold halo equals the halo Oceananigans writes for the same field.
 
     Oceananigans stores Face-in-x on west faces (``left``) and Face-in-y on south
     faces: ``Ny + 1`` of them (``outer``) when the fold is on a face row (F
-    pivot), ``Ny`` (``left``) when it is on a center row (U pivot).
+    pivot), ``Ny`` (``left``) when it is on a center row (U and T pivots). Its
+    ``TPivot`` poles sit at ``x = -1/2`` (one cell west of NEMO's), which needs
+    an explicit ``pole``.
     """
+    pole = {"X": -0.5} if pivot == "T" else None
     xpos = "center" if loc[0] == "C" else "left"
     if loc[1] == "C":
         ypos = "center"
     else:
         ypos = "outer" if pivot == "F" else "left"
-    f, grid = _model_grid(xpos, ypos, Ny, pivot)
+    f, grid = _model_grid(xpos, ypos, Ny, pivot, pole)
     nhalo = 2
     out = pad(f, grid, padding_width={"Y": (0, nhalo)}).values[-nhalo:]
     np.testing.assert_array_equal(out, _oceananigans_halo(f.values, loc, pivot, nhalo))
@@ -484,6 +489,205 @@ def test_fold_matches_nemo_lbc_nfd(pivot, nat):
     f, grid = _model_grid(xpos, ypos, Ny, pivot)
     out = pad(f, grid, padding_width={"Y": (0, 1)}).values[-1]
     np.testing.assert_array_equal(out, _nemo_halo(f.values, nat, pivot))
+
+
+def test_default_t_pole_differs_from_oceananigans():
+    """Without ``pole``, the ``T`` alias uses NEMO's pole and not Oceananigans'.
+
+    Both put the pole on a cell center; they differ by one cell, so every mirror
+    pair differs. This is why the pole location is a separate setting.
+    """
+    f, grid = _model_grid("center", "center", Ny, "T")
+    out = pad(f, grid, padding_width={"Y": (0, 1)}).values[-1:]
+    assert not np.array_equal(out, _oceananigans_halo(f.values, ("C", "C"), "T", 1))
+
+
+def test_fold_nemo_untrimmed_halo_row_with_explicit_pole():
+    """A NEMO T-pivot field that keeps its halo row ``jpj`` folds about ``N - 1.5``.
+
+    With the halo row kept (``N = Ny + 1`` stored rows), the pivot T row is the
+    second from the top, at ``Y = N - 1.5 = Ny - 0.5``, so the default pole (top
+    row) is wrong; an explicit ``pole`` fixes it, and the halo
+    the fold appends equals what ``lbc_nfd`` would write one row further up.
+    """
+    rng = np.random.default_rng(3)
+    trimmed = rng.standard_normal((Ny, Nx))
+    halo_row = _nemo_halo(trimmed, "T", "T")
+    kept = np.vstack([trimmed, halo_row[None, :]])  # NEMO's own file layout
+    ds = xr.Dataset(coords={"xh": np.arange(Nx), "yh": np.arange(Ny + 1)})
+    ds["t"] = (("yh", "xh"), kept)
+    grid = Grid(
+        ds,
+        coords={"X": {"center": "xh"}, "Y": {"center": "yh"}},
+        padding={"X": "periodic", "Y": {"fold": "T", "pole": {"Y": Ny - 0.5}}},
+        autoparse_metadata=False,
+    )
+    out = pad(ds.t, grid, padding_width={"Y": (0, 2)}).values
+    # first appended row mirrors trimmed row Ny-3, second mirrors Ny-4
+    seam = _seam_partner_indices("center", "center", Nx)
+    np.testing.assert_array_equal(out[-2], trimmed[Ny - 3][seam])
+    np.testing.assert_array_equal(out[-1], trimmed[Ny - 4][seam])
+
+
+@pytest.mark.parametrize("shift", [1, 3, 5])
+@pytest.mark.parametrize("xpos", ["center", "left", "right", "outer"])
+def test_fold_rolled_grid_with_explicit_pole(shift, xpos):
+    """Rolling the seam axis by ``shift`` cells moves the pole by ``shift``.
+
+    Padding a rolled field with ``pole={"X": x_p + shift}`` must give the rolled
+    halo of the unrolled field.
+    """
+    f, grid = _model_grid(xpos, "right", Ny, "F")
+    ref = pad(f, grid, padding_width={"Y": (0, 2)}).values[-2:]
+    vals = f.values
+    if xpos == "outer":  # drop the duplicated periodic endpoint before rolling
+        rolled = np.roll(vals[:, :-1], shift, axis=1)
+        rolled = np.concatenate([rolled, rolled[:, :1]], axis=1)
+        ref = np.roll(ref[:, :-1], shift, axis=1)
+        ref = np.concatenate([ref, ref[:, :1]], axis=1)
+    else:
+        rolled = np.roll(vals, shift, axis=1)
+        ref = np.roll(ref, shift, axis=1)
+    f2, grid2 = _model_grid(xpos, "right", Ny, "F", pole={"X": shift})
+    f2 = f2.copy(data=rolled)
+    out = pad(f2, grid2, padding_width={"Y": (0, 2)}).values[-2:]
+    np.testing.assert_array_equal(out, ref)
+
+
+@pytest.mark.parametrize(
+    "pivot, pole, match",
+    [
+        ("T", {"X": 1}, "lies on a cell edge"),
+        ("F", {"X": 0.5}, "lies on a cell center"),
+        ("F", {"Y": Ny - 0.5}, "lies on a cell center"),
+        ("T", {"Z": 0.5}, "neither the fold axis"),
+        ("T", {"X": 0.25}, "half-integer"),
+        ("T", {"X": "0.5"}, "half-integer"),
+        ("T", [0.5], "mapping"),
+    ],
+)
+def test_fold_bad_pole_raises(pivot, pole, match):
+    """A pole off its pivot's sublattice, on an unknown axis, or malformed raises
+    at ``Grid`` construction."""
+    with pytest.raises(ValueError, match=match):
+        _model_grid("center", "center", Ny, pivot, pole)
+
+
+def test_fold_pole_below_stored_rows_raises():
+    """A pole so far south that the first halo row mirrors below row 0 raises
+    with a message about the pole, not about the halo width."""
+    f, grid = _model_grid("center", "center", Ny, "T", pole={"Y": 0.5})
+    with pytest.raises(ValueError, match="below the first stored row"):
+        pad(f, grid, padding_width={"Y": (0, 1)})
+
+
+def test_fold_inner_seam_with_explicit_edge_pole_raises():
+    """An ``inner`` seam field whose mirror lands on its missing endpoint raises,
+    with the geometry in the message (also for an explicit edge-type pole)."""
+    ds = xr.Dataset(
+        coords={"xh": np.arange(Nx), "xi": np.arange(Nx - 1), "yh": np.arange(Ny)}
+    )
+    ds["f"] = (("yh", "xi"), np.zeros((Ny, Nx - 1)))
+    grid = Grid(
+        ds,
+        coords={"X": {"center": "xh", "inner": "xi"}, "Y": {"center": "yh"}},
+        padding={"X": "periodic", "Y": {"fold": "F", "pole": {"X": -3}}},
+        autoparse_metadata=False,
+    )
+    with pytest.raises(NotImplementedError, match="mirrors about the pole"):
+        pad(ds.f, grid, padding_width={"Y": (0, 1)})
+
+
+def test_fold_per_call_fold_spec_must_match_grid():
+    """A per-call fold spec that differs from the grid's raises instead of being
+    silently ignored; the grid's own spec is accepted."""
+    f, grid = _model_grid("center", "center", Ny, "T")
+    with pytest.raises(ValueError, match="only be set when constructing"):
+        pad(
+            f,
+            grid,
+            padding_width={"Y": (0, 1)},
+            padding={"Y": {"fold": "T", "pole": {"X": -0.5}}},
+        )
+    out = pad(f, grid, padding_width={"Y": (0, 1)}, padding={"Y": {"fold": "T"}})
+    ref = pad(f, grid, padding_width={"Y": (0, 1)})
+    np.testing.assert_array_equal(out.values, ref.values)
+
+
+def test_fold_pole_overflow_raises_valueerror():
+    """A pole too large for a float fails validation with a ValueError."""
+    with pytest.raises(ValueError, match="half-integer"):
+        _model_grid("center", "center", Ny, "F", pole={"X": 10**400})
+
+
+_POLE_SHIFTS = {"X": [-3, 0, 5, Nx + 2], "Y": [0, -1, -2]}
+
+
+@pytest.mark.parametrize("pivot", ["center", "corner", "U", "V"])
+@pytest.mark.parametrize("ypos", ["center", "left", "right", "outer", "inner"])
+@pytest.mark.parametrize("xpos", ["center", "left", "right", "outer", "inner"])
+def test_fold_explicit_poles_match_mirrored_geometry(pivot, ypos, xpos):
+    """With explicit poles anywhere on the pivot's sublattice -- negative, past
+    ``Nx``, or rows below the top -- every halo row equals ``F`` sampled at the
+    point reflected about the pole, and padding raises exactly when that point
+    is not stored."""
+    roles = _resolve_pivot(pivot, "Y", "X")
+    xdim = "xh" if xpos == "center" else "xp"
+    ydim = "yh" if ypos == "center" else "yp"
+    x = np.arange(Nx + _POS_LENGTH[xpos]) + _POS_OFFSET[xpos]
+    y = np.arange(Ny + _POS_LENGTH[ypos]) + _POS_OFFSET[ypos]
+
+    def F(x, y):
+        return np.sin(2 * np.pi * x / Nx) + 0.3 * np.cos(6 * np.pi * x / Nx) + 0.1 * y
+
+    width = 2
+    for dx in _POLE_SHIFTS["X"]:
+        for dy in _POLE_SHIFTS["Y"]:
+            x_pole = (0.0 if roles["seam"] == "edge" else 0.5) + dx
+            y_pole = (Ny if roles["fold"] == "edge" else Ny - 0.5) + dy
+            ds = xr.Dataset(
+                coords={
+                    "xh": np.arange(Nx),
+                    "yh": np.arange(Ny),
+                    xdim: np.arange(x.size),
+                    ydim: np.arange(y.size),
+                }
+            )
+            ds["f"] = ((ydim, xdim), F(x[None, :], y[:, None]))
+            grid = Grid(
+                ds,
+                coords={
+                    "X": {"center": "xh", xpos: xdim},
+                    "Y": {"center": "yh", ypos: ydim},
+                },
+                padding={
+                    "X": "periodic",
+                    "Y": {"fold": pivot, "pole": {"X": x_pole, "Y": y_pole}},
+                },
+                autoparse_metadata=False,
+            )
+            y_halo = y[-1] + 1 + np.arange(width)
+            x_src = (2 * x_pole - x) % Nx
+            y_src = 2 * y_pole - y_halo
+            stored_x = np.isin(np.round(x_src, 6), np.round(x % Nx, 6)).all()
+            stored_y = np.isin(y_src, y).all()
+            if not (stored_x and stored_y):
+                with pytest.raises((ValueError, NotImplementedError)):
+                    pad(ds.f, grid, padding_width={"Y": (0, width)})
+                continue
+            halo = pad(ds.f, grid, padding_width={"Y": (0, width)}).isel(
+                {ydim: slice(-width, None)}
+            )
+            expected = F(x_src[None, :], y_src[:, None])
+            np.testing.assert_allclose(halo.values, expected, atol=1e-12)
+
+
+def test_fold_pole_above_stored_rows_raises():
+    """A pole above the top stored row leaves the first halo row without a
+    stored partner, so padding raises."""
+    f, grid = _model_grid("center", "center", Ny, "T", pole={"Y": Ny + 0.5})
+    with pytest.raises(ValueError, match="which is not stored"):
+        pad(f, grid, padding_width={"Y": (0, 1)})
 
 
 # ---------------------------------------------------------------------------
@@ -584,7 +788,7 @@ def test_fold_halo_matches_mirrored_geometry(pivot, ypos, xpos):
 
     width = 2
     if roles["fold"] == "edge" and ypos in ("left", "inner"):
-        with pytest.raises(ValueError, match=r"no stored\s+mirror partner"):
+        with pytest.raises(ValueError, match="which is not stored"):
             pad(ds.f, grid, padding_width={"Y": (0, width)})
         return
     halo = pad(ds.f, grid, padding_width={"Y": (0, width)}).isel(

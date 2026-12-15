@@ -350,6 +350,52 @@ grid's own axis names; it resolves to the same four. For example
 (any non-center Y position — `left`, `right`, `inner`, `outer` — counts as an
 edge).
 
+### Where the pole sits
+
+The pivot only says which sublattice the pole is on. *Where* it sits along each
+axis is a separate, per-model convention. Coordinates here are in tracer-cell
+units, with tracer cell `i` spanning `[i, i+1]` on each axis. By default xgcm
+puts the poles at:
+
+- **X:** `0` for an edge pivot (`corner`/`F` or `U`) or `0.5` for a center
+  pivot (`center`/`T` or `V`), with the second pole half the zonal period away
+  (tripolar grids have an even number of columns, so both poles lie on the same
+  sublattice). This matches MOM6, NEMO, and Oceananigans' F- and U-pivot grids.
+- **Y:** the top edge of the tracer cells, `N`, for an edge pivot, or the centers
+  of the top tracer row, `N - 0.5`, for a center pivot, where `N` is the number
+  of tracer rows.
+
+When your data differ, give the pole explicitly with a `"pole"` key. It must lie
+on the pivot's sublattice: a whole number for an edge, a half-integer for a
+center. Some cases that need it:
+
+| Data | Fold padding |
+|---|---|
+| Oceananigans `TPivot` (poles one cell west of NEMO's) | `{"fold": "T", "pole": {"X": -0.5}}` |
+| A grid rolled by `r` columns (`np.roll(data, r, axis=x)`, index `i` → `i + r`) | `{"fold": "F", "pole": {"X": r}}` |
+| A NEMO T-pivot file that keeps its halo row `jpj` (`N` rows stored) | `{"fold": "T", "pole": {"Y": N - 1.5}}` |
+
+For example, NEMO and Oceananigans both use a T pivot, so both put the poles on
+the centres of two top-row cells. NEMO's are the centres of columns `0` and
+`Nx/2` (`x = 0.5` and `Nx/2 + 0.5`), while Oceananigans' are the centres of
+columns `Nx - 1` and `Nx/2 - 1` (`x = -0.5` and `Nx/2 - 0.5`). Folding the top
+row at its poles shows which columns are the same physical point:
+
+![Pole columns of NEMO and Oceananigans T pivots](images/fold_pole_columns.png)
+
+Because each halo point is mirrored about the pole, moving the pole by one cell
+moves every source point by two cells. Padding Oceananigans T-pivot data with the
+default `"T"` therefore gives the wrong value in every halo cell:
+
+![First halo row under the two T-pivot pole conventions](images/fold_pole_halo.png)
+
+Coordinates count from the first *stored* index, so slicing a dataset (or keeping
+NEMO's two cyclic halo columns, which must be trimmed anyway for the X axis to be
+periodic) moves the pole. Every field is then reflected about that pole: a point
+at `(x, y)` takes its value
+from `(2 x_p - x, 2 y_p - y)`. If a halo row's mirror partner is not stored, for
+instance because the pole lies above the top stored row, padding raises an error.
+
 ### How the halo is filled
 
 To evaluate an operator across the top edge, xgcm pads a northern **halo** by

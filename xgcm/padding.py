@@ -4,6 +4,7 @@ Handle all padding.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Dict, Mapping, Optional, Tuple, Union
 
 import numpy as np
@@ -50,6 +51,15 @@ _XGCM_BOUNDARY_KWARG_TO_XARRAY_PAD_KWARG = {
 #   U          : (X=edge,   Y=center)   -- pole on a U (east/west face) point
 #   V          : (X=center, Y=edge)     -- pole on a V (north/south face) point
 #
+# The pivot type fixes only the sublattice. *Where* along each axis the pole
+# sits is a per-model convention, so it can be given explicitly with a
+# ``"pole"`` key in tracer-cell units (tracer cell ``i`` spans ``[i, i+1]``):
+# e.g. ``{"fold": "T", "pole": {"X": -0.5}}`` for Oceananigans' T-pivot grids,
+# whose poles sit one cell west of NEMO's. Defaults: X pole at ``0`` (edge)
+# or ``0.5`` (center), the NEMO/MOM6/Oceananigans F- and U-pivot convention;
+# Y pole at the top edge of the tracer cells (edge) or the centers of the top
+# tracer row (center). The second pole is half the zonal period away.
+#
 # Only the *north* (upper) edge of the Y axis folds; the south edge uses a
 # per-call ``padding`` if one is given, else the construction-time ``"south"``
 # mode (default ``"fill"``).
@@ -83,12 +93,13 @@ def _position_kind(position: str) -> str:
 # symmetric memory (length N+1, with a duplicated endpoint) where a plain
 # reversal (+roll) would be off by one. With cell coordinate
 # ``x_k = k + offset`` (offset 0 on a left/outer face, 0.5 at a center, 1 on a
-# right/inner face) and ``N`` the number of cells, the pole sits at
-# ``x = N - C/2`` on the fold (Y) axis and at ``x = C/2`` (mod N) on the seam (X)
-# axis, with ``C = 0`` for an edge pivot or ``1`` for a center pivot. Reflecting
-# about it maps index ``k`` to ``2*pole - k - 2*offset``:
-#   seam (X): ``(C - k - 2*offset) mod N`` (periodic)
-#   fold (Y): ``2*N - C - k - 2*offset`` (k past the top of the array)
+# right/inner face) and ``N`` the number of cells, reflecting about a pole at
+# ``x = P/2`` maps index ``k`` to ``P - k - 2*offset``:
+#   seam (X): ``(P - k - 2*offset) mod N`` (periodic)
+#   fold (Y): ``P - k - 2*offset`` (k past the top of the array)
+# ``P`` (twice the pole coordinate) is odd for a center pivot and even for an
+# edge pivot. By default ``P = C`` on the seam and ``P = 2*N - C`` on the fold,
+# with ``C = 0`` for an edge pivot or ``1`` for a center pivot.
 _STAGGER_OFFSET = {
     # position: (2*offset, delta) with N = len(dim) - delta
     "center": (1, 0),
@@ -99,23 +110,36 @@ _STAGGER_OFFSET = {
 }
 
 
-def _seam_partner_indices(position: str, pivot_seam: str, length: int) -> np.ndarray:
-    """Source indices mirroring a seam-axis dim about the pole (see note above)."""
+def _seam_partner_indices(
+    position: str, pivot_seam: str, length: int, pole2: Optional[int] = None
+) -> np.ndarray:
+    """Source indices mirroring a seam-axis dim about the pole (see note above).
+
+    ``pole2`` is twice the pole's X coordinate; by default the pole sits at
+    ``0`` (edge pivot) or ``0.5`` (center pivot).
+    """
     two_offset, delta = _STAGGER_OFFSET[position]
     n_cells = length - delta
-    c = 0 if pivot_seam == "edge" else 1
+    if pole2 is None:
+        pole2 = 0 if pivot_seam == "edge" else 1
     k = np.arange(length)
-    return (c - k - two_offset) % n_cells
+    return (pole2 - k - two_offset) % n_cells
 
 
 def _fold_source_indices(
-    position: str, pivot_fold: str, length: int, width: int
+    position: str,
+    pivot_fold: str,
+    length: int,
+    width: int,
+    pole2: Optional[int] = None,
 ) -> np.ndarray:
     """Source rows for a ``width``-row north halo on a fold-axis dim.
 
     Output row ``h`` (``h = 0`` directly above the top stored row, i.e. array
     index ``length + h``) reads its mirror partner about the pole, ordered
-    north-to-further-south (see the note above ``_STAGGER_OFFSET``).
+    north-to-further-south (see the note above ``_STAGGER_OFFSET``). ``pole2``
+    is twice the pole's Y coordinate; by default the pole sits on the top edge of
+    the tracer cells (edge pivot) or the centers of the top tracer row (center).
 
     Edge-type fields that stop one row short of the fold (``left``/``inner``
     under an edge pivot) store no row *on* the fold line. Their first halo row is
@@ -123,36 +147,47 @@ def _fold_source_indices(
     """
     two_offset, delta = _STAGGER_OFFSET[position]
     n_cells = length - delta
-    c = 0 if pivot_fold == "edge" else 1
+    explicit = pole2 is not None
+    if pole2 is None:
+        pole2 = 2 * n_cells - (0 if pivot_fold == "edge" else 1)
     h = np.arange(width)
-    src = 2 * n_cells - c - two_offset - (length + h)
+    src = pole2 - two_offset - (length + h)
     if src.size and src[0] >= length:
-        raise ValueError(
-            f"A {position!r} fold-axis position cannot be folded about an "
-            f"edge-type pole: its stored rows stop one row short of the fold "
-            "line, so the first halo row lies on the fold and has no stored "
-            "mirror partner. Models that fold about a cell edge store that row: "
-            "declare the dimension as 'outer' (length N+1, e.g. Oceananigans "
-            "FPivot or MOM6 symmetric memory) or 'right' (north faces, e.g. "
-            "MOM6 or NEMO)."
+        y_halo = length + two_offset / 2
+        msg = (
+            f"The first north-halo row of this {position!r} fold-axis field, at "
+            f"Y = {y_halo:g}, mirrors about the fold pole (Y = {pole2 / 2:g}) to "
+            f"Y = {pole2 - y_halo:g}, which is not stored (its stored rows end at "
+            f"Y = {y_halo - 1:g}; tracer cell j spans [j, j+1])."
         )
+        if not explicit:
+            msg += (
+                " A 'left' or 'inner' field stops one row short of an edge-type "
+                "fold line, so the row on the fold is missing. Models that fold "
+                "about a cell edge store that row: declare the dimension as "
+                "'outer' (length N+1, e.g. Oceananigans FPivot or MOM6 symmetric "
+                "memory) or 'right' (north faces, e.g. MOM6 or NEMO)."
+            )
+        raise ValueError(msg)
     return src
 
 
 def _parse_fold_padding(padding: Mapping) -> Dict:
     """Validate a fold padding value and return a normalized dict.
 
-    Returns ``{"fold": <alias str or {axis: position} mapping>, "south": <mode>}``.
+    Returns ``{"fold": <alias str or {axis: position} mapping>, "south": <mode>,
+    "pole": {axis: coordinate}}`` (``pole`` empty when not given).
     The pivot is resolved to X/Y (seam/fold) center-vs-edge roles later (in
     ``_pad_fold``), once the seam (zonal X) axis is known.
     """
     if not _is_fold_padding(padding):
         raise ValueError(f"Not a fold padding value: {padding!r}")
-    extra = set(padding) - {"fold", "south"}
+    extra = set(padding) - {"fold", "south", "pole"}
     if extra:
         raise ValueError(
             f"Unknown keys {sorted(extra)} in fold padding {dict(padding)!r}. "
-            "Allowed keys are 'fold' (pivot type) and 'south' (south-edge mode)."
+            "Allowed keys are 'fold' (pivot type), 'south' (south-edge mode) and "
+            "'pole' (pole location)."
         )
     pivot = padding["fold"]
     if isinstance(pivot, str):
@@ -184,7 +219,59 @@ def _parse_fold_padding(padding: Mapping) -> Dict:
             f"Fold 'south' mode must be one of "
             f"{list(_XGCM_BOUNDARY_KWARG_TO_XARRAY_PAD_KWARG)}, got {south!r}."
         )
-    return {"fold": pivot, "south": south}
+    pole = padding.get("pole", {})
+    if not isinstance(pole, Mapping):
+        raise ValueError(
+            f"Fold 'pole' must be an {{axis: coordinate}} mapping, got {pole!r}."
+        )
+    for ax, coord in pole.items():
+        try:
+            ok = (
+                not isinstance(coord, bool)
+                and isinstance(coord, (int, float, np.integer, np.floating))
+                and math.isfinite(float(coord))
+                and 2 * coord == int(2 * coord)
+            )
+        except OverflowError:
+            ok = False
+        if not ok:
+            raise ValueError(
+                f"Fold pole coordinate {coord!r} for axis {ax!r} must be a whole "
+                "or half-integer number of tracer cells (cell i spans [i, i+1])."
+            )
+    return {"fold": pivot, "south": south, "pole": dict(pole)}
+
+
+def _resolve_pole(
+    pole: Mapping, pivot_roles: Dict[str, str], fold_axis: str, seam_axis: str
+) -> Dict[str, Optional[int]]:
+    """Resolve an explicit pole location to ``{'seam': 2*x, 'fold': 2*y}``.
+
+    Each entry is twice the pole's coordinate in tracer-cell units, or ``None``
+    to use the default for the pivot type. A pole must lie on its pivot's
+    sublattice: a whole number on an edge, a half-integer on a center.
+    """
+    resolved: Dict[str, Optional[int]] = {"seam": None, "fold": None}
+    for axname, coord in pole.items():
+        if axname == fold_axis:
+            role = "fold"
+        elif axname == seam_axis:
+            role = "seam"
+        else:
+            raise ValueError(
+                f"Fold pole axis {axname!r} is neither the fold axis "
+                f"{fold_axis!r} nor the seam axis {seam_axis!r}."
+            )
+        pole2 = int(2 * coord)
+        kind = "center" if pole2 % 2 else "edge"
+        if kind != pivot_roles[role]:
+            raise ValueError(
+                f"Fold pole at {axname} = {coord} lies on a cell {kind}, but the "
+                f"pivot puts it on a cell {pivot_roles[role]} along {axname!r}. "
+                "Use a half-integer for a center and a whole number for an edge."
+            )
+        resolved[role] = pole2
+    return resolved
 
 
 def _resolve_pivot(pivot, fold_axis: str, seam_axis: str) -> Dict[str, str]:
@@ -658,6 +745,7 @@ def _fold_north_halo(
     pivot: Dict[str, str],
     width: int,
     isvector: bool,
+    pole: Optional[Dict[str, Optional[int]]] = None,
 ) -> xr.DataArray:
     """Build the northern (upper) halo for a single field across a north fold.
 
@@ -675,8 +763,11 @@ def _fold_north_halo(
     # the seam mirror below does along X. Rows are ordered north-to-further-south,
     # i.e. the correct order to concatenate above the interior.
     length = da.sizes[fold_dim]
+    pole = pole or {"seam": None, "fold": None}
     try:
-        src = _fold_source_indices(fold_position, pivot["fold"], length, width)
+        src = _fold_source_indices(
+            fold_position, pivot["fold"], length, width, pole["fold"]
+        )
     except ValueError as err:
         raise ValueError(
             f"Cannot fold {fold_dim!r} on fold axis {fold_axis!r} "
@@ -684,8 +775,16 @@ def _fold_north_halo(
         ) from None
     # The fold can only mirror rows that exist below it. A wider request would
     # need rows south of the array, so fail loudly instead of clamping.
+    if src.size and src[0] < 0:
+        half_offset = _STAGGER_OFFSET[fold_position][0] / 2
+        raise ValueError(
+            f"Cannot fold {fold_dim!r} on fold axis {fold_axis!r}: its first "
+            f"north-halo row (Y = {length + half_offset:g}) mirrors to Y = "
+            f"{src[0] + half_offset:g}, below the first stored row. Check the "
+            "fold's 'pole' location."
+        )
     if src.size and src[-1] < 0:
-        n_available = max(int(src[0]) + 1, 0)
+        n_available = int(src[0]) + 1
         raise ValueError(
             f"North-fold halo width {width} requested on fold axis "
             f"{fold_axis!r} exceeds the {n_available} interior row(s) available "
@@ -698,16 +797,25 @@ def _fold_north_halo(
     # --- mirror along the seam (X) axis about the pole ----------------------
     # gather each output column from its mirror partner (handles every position,
     # including outer/symmetric-memory grids).
-    idx = _seam_partner_indices(seam_position, pivot["seam"], halo.sizes[seam_dim])
+    idx = _seam_partner_indices(
+        seam_position, pivot["seam"], halo.sizes[seam_dim], pole["seam"]
+    )
     if idx.max() >= halo.sizes[seam_dim]:
-        # e.g. an `inner` seam position under a center-type pivot: reflecting the
-        # inner sublattice about a cell-center pole lands on an excluded endpoint,
-        # so there is no mirror partner.
+        # e.g. an `inner` seam position whose mirror about the pole lands on
+        # the excluded periodic endpoint, so there is no mirror partner.
+        k = int(np.argmax(idx >= halo.sizes[seam_dim]))
+        two_offset = _STAGGER_OFFSET[seam_position][0]
+        x_k = k + two_offset / 2
+        n_cells = halo.sizes[seam_dim] - _STAGGER_OFFSET[seam_position][1]
+        pole2 = pole["seam"]
+        if pole2 is None:
+            pole2 = 0 if pivot["seam"] == "edge" else 1
+        x_pole = pole2 / 2
         raise NotImplementedError(
-            f"A {seam_position!r} seam position is incompatible with a "
-            f"center-type fold pivot (seam role {pivot['seam']!r}): the mirror "
-            "about a cell-center pole has no partner on this sublattice. Use an "
-            "edge-type pivot, or a center/left/right/outer seam position."
+            f"Cannot fold the {seam_position!r} seam dimension {seam_dim!r}: its "
+            f"column at X = {x_k:g} mirrors about the pole (X = {x_pole:g}) to "
+            f"X = {(2 * x_pole - x_k) % n_cells:g}, which an {seam_position!r} "
+            "field does not store. Use a center/left/right/outer seam position."
         )
     halo = halo.isel({seam_dim: idx})
 
@@ -754,15 +862,30 @@ def _pad_fold(
             f"(got fold axes {sorted(fold_axes)})."
         )
 
+    # The fold (pivot, pole, south mode) is part of the grid's topology and is
+    # fixed at construction; a different fold spec passed per call would be
+    # silently ignored below, so refuse it.
+    for ax in grid._folds:
+        per_call = padding.get(ax)
+        if isinstance(per_call, Mapping) and (
+            _parse_fold_padding(per_call) != grid.axes[ax]._padding
+        ):
+            raise ValueError(
+                f"A per-call fold padding {dict(per_call)!r} on axis {ax!r} differs "
+                f"from the grid's fold {grid.axes[ax]._padding!r}. The fold pivot and "
+                "pole can only be set when constructing the Grid."
+            )
+
     # 1. Attach the northern fold halo (computed from the unpadded interior so
     #    the seam mirror sees the full periodic row).
     for fax in fold_axes:
         info = grid._folds[fax]
         pivot = _resolve_pivot(info["pivot"], fax, info["seam_axis"])
+        pole = info["resolved_pole"]
         _, fold_dim = grid.axes[fax]._get_position_name(da)
         width = padding_width[fax][1]
         halo = _fold_north_halo(
-            da, grid, fax, info["seam_axis"], pivot, width, isvector
+            da, grid, fax, info["seam_axis"], pivot, width, isvector, pole
         )
         halo = halo.drop_vars([co for co in halo.coords])
         da = xr.concat(
