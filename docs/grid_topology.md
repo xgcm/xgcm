@@ -264,7 +264,7 @@ ds = xr.Dataset(
         "x_c": ("x_c", np.arange(N)),
         "x_g": ("x_g", np.arange(N) - 0.5),
         "y_c": ("y_c", np.arange(N)),
-        "y_g": ("y_g", np.arange(N) - 0.5),
+        "y_g": ("y_g", np.arange(N) + 0.5),
     },
 )
 ds["sst"] = (("y_c", "x_c"), np.cos(2 * np.pi * np.arange(N) / N) + np.zeros((N, 1)))
@@ -273,7 +273,7 @@ grid = xgcm.Grid(
     ds,
     coords={
         "X": {"center": "x_c", "left": "x_g"},
-        "Y": {"center": "y_c", "left": "y_g"},
+        "Y": {"center": "y_c", "right": "y_g"},
     },
     padding={"X": "periodic", "Y": {"fold": "corner"}},
     autoparse_metadata=False,
@@ -311,8 +311,8 @@ Every `Grid` operator that reaches across the northern edge — `grid.diff(ds.ss
 The value of `"fold"` names the **pivot**: the staggered grid position that the
 fold's fixed point (the pole) sits on. A C-grid stores variables at four kinds of
 position — tracer centers (T), cell corners (F), and the two velocity faces
-(U, V) — so there are four conventions, and the seam reflects each field about
-the pole that matches *its* position:
+(U, V) — so there are four conventions. Every field is reflected about the same
+pole, using its own position:
 
 ![The four north-fold pivot conventions](images/fold_pivots.png)
 
@@ -326,12 +326,20 @@ the pole that matches *its* position:
 The seam is **bipolar**: a periodic reflection has *two* fixed points, half a
 domain apart (the stars above). Whether the pole sits on a cell edge or a cell
 center in X sets their zonal location; whether it sits on an edge or center in Y
-sets, *for each field separately*, whether that field's topmost row lies exactly
-*on* the fold line — a redundant row, which xgcm skips — or half a cell below it.
-A field's top row is on the line precisely when the field's own Y position
-(center or edge) matches the pivot's; so a pivot whose pole is Y-centered
-(`center`/`u`) still produces a redundant top row for its center-positioned
-fields, not only the Y-edge pivots (`corner`/`v`).
+sets the meridional location of the fold line: the top edge of the tracer cells
+(`corner`/`v`) or the centers of the top tracer row (`center`/`u`). Every field
+is reflected about that same line using its own physical Y position, exactly as
+along X. A field whose topmost row lies *on* the fold line (a redundant row) has
+that row skipped; on a Y-centered pivot, a field stored on the north cell faces
+(`right` or `outer`) has a top row half a cell *above* the line, so its first halo
+row mirrors its third-from-top stored row, as in NEMO's T-point fold.
+
+Under a Y-edge pivot (`corner`/`v`), a `left` or `inner` Y field stops one row
+short of the fold line, so its first halo row would lie *on* the fold, where
+nothing is stored. Padding such a field across the fold raises an error. Models
+that fold about a cell edge store that row: declare the dimension `outer`
+(length N+1, as in Oceananigans' F-pivot grids or MOM6 symmetric memory) or
+`right` (north faces, as in MOM6 and NEMO).
 
 These four exhaust the possibilities — the pivot depends only on whether each
 axis lands on a cell center or a cell edge, and a center/edge pair on each of two

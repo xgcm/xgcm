@@ -7,6 +7,13 @@
 
 ### Breaking Changes
 
+- Padding a `left` or `inner` fold-axis (Y) field across a Y-edge north-fold pivot
+  (`corner`/`F` or `V`) now raises a `ValueError`. Such a field does not store the row on
+  the fold line, and the halo xgcm used to return was two rows off. Grids that declared
+  MOM6/NEMO north-face velocities as `left` under `corner` should declare them `right`
+  (or `outer` for symmetric memory)
+  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+
 ### Internal Changes
 
 ### Documentation
@@ -18,6 +25,14 @@
   By [Henri Drake](https://github.com/hdrake).
 
 ### Bugfixes
+
+- Fix the north-fold halo along the fold (Y) axis for fields on the north cell faces
+  (`right` or `outer` Y position, e.g. NEMO's V and F points on a T-point fold)
+  under a Y-centered pivot (`center`/`T` or `U`). Their halo rows were two rows off.
+  The fold axis now reflects each row about the pole by its physical position, the same
+  way the seam (X) axis already did
+  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+  By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
