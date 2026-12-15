@@ -7,7 +7,7 @@
 
 ### Breaking Changes
 
-- Periodic padding of data at the `inner` position now raises a `ValueError`, and so do `grid.diff`/`grid.interp` from `inner` on a periodic axis. `inner` omits the face at the periodic boundary, so the halo is not stored; previously it wrapped with the wrong period (N−1) and returned values from the wrong points ([#PIPR](https://github.com/xgcm/xgcm/pull/PIPR)). By [Henri Drake](https://github.com/hdrake).
+- Periodic padding of data at the `inner` position now raises a `ValueError`, and so do `grid.diff`/`grid.interp` from `inner` on a periodic axis. `inner` omits the face at the periodic boundary, so the halo is not stored; previously it wrapped with the wrong period (N−1) and returned values from the wrong points ([#807](https://github.com/xgcm/xgcm/pull/807)). By [Henri Drake](https://github.com/hdrake).
 
 ### Internal Changes
 
@@ -15,7 +15,7 @@
 
 ### Bugfixes
 
-- Periodic padding of data at the `outer` position (e.g. MOM6 symmetric memory) now wraps with the axis period of N cells and skips the duplicated endpoint; it was one point off, including on the periodic seam of a north-fold grid. A width larger than the N cells now raises ([#PIISSUE](https://github.com/xgcm/xgcm/issues/PIISSUE), [#PIPR](https://github.com/xgcm/xgcm/pull/PIPR)). By [Henri Drake](https://github.com/hdrake).
+- Periodic padding of data at the `outer` position (e.g. MOM6 symmetric memory) now wraps with the axis period of N cells and skips the duplicated endpoint; it was one point off, including on the periodic seam of a north-fold grid. A width larger than the N cells now raises ([#805](https://github.com/xgcm/xgcm/issues/805), [#807](https://github.com/xgcm/xgcm/pull/807)). By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
