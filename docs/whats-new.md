@@ -1,6 +1,6 @@
 # What's New
 
-## v1.0.0 (unreleased) {#whats-new-1-0-0}
+## v0.10.2 (unreleased) {#whats-new-0-10-2}
 
 
 ### New Features
@@ -9,8 +9,7 @@
   along each axis, e.g. `{"fold": "T", "pole": {"X": -0.5}}` for Oceananigans' T-pivot
   grids. The pivot type only fixes the sublattice the pole lies on, and models differ on
   where along each axis it sits. This also covers rolled grids and files that keep halo
-  rows ([#802](https://github.com/xgcm/xgcm/issues/802),
-  [#803](https://github.com/xgcm/xgcm/pull/803)).
+  rows ([#803](https://github.com/xgcm/xgcm/pull/803), [#802](https://github.com/xgcm/xgcm/issues/802)).
   By [Henri Drake](https://github.com/hdrake).
 
 ### Breaking Changes
@@ -20,20 +19,21 @@
   the fold line, and the halo xgcm used to return was two rows off. Grids that declared
   MOM6/NEMO north-face velocities as `left` under `corner` should declare them `right`
   (or `outer` for symmetric memory)
-  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+  ([#801](https://github.com/xgcm/xgcm/pull/801), [#800](https://github.com/xgcm/xgcm/issues/800)).
+  By [Henri Drake](https://github.com/hdrake).
 - Padding a staggered field as a scalar across a rotated face connection (e.g.
   `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a
   `ValueError`. Its halo would need the neighbouring face's other vector component, so the
   result was silently wrong. Pass the component as a vector,
   `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use
   `diff_2d_vector`/`interp_2d_vector`
-  ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)).
+  ([#806](https://github.com/xgcm/xgcm/pull/806), [#804](https://github.com/xgcm/xgcm/issues/804)).
   By [Henri Drake](https://github.com/hdrake).
 - Periodic padding of data at the `inner` position now raises a `ValueError`, and so do
   `grid.diff`/`grid.interp` from `inner` on a periodic axis. `inner` omits the face at the
   periodic boundary, so the halo is not stored; previously it wrapped with the wrong
   period (N−1) and returned values from the wrong points
-  ([#805](https://github.com/xgcm/xgcm/issues/805), [#807](https://github.com/xgcm/xgcm/pull/807)).
+  ([#807](https://github.com/xgcm/xgcm/pull/807), [#805](https://github.com/xgcm/xgcm/issues/805)).
   By [Henri Drake](https://github.com/hdrake).
 
 ### Internal Changes
@@ -43,8 +43,21 @@
   metrics positive and spatially varying (it had zero and negative X spacings, so the X
   derivative tests compared `inf` with `inf`), replace misused `pytest.xfail()` contexts and
   stale xfail markers with real assertions, remove empty tests, and set `xfail_strict = true`
-  ([#809](https://github.com/xgcm/xgcm/pull/809)).
+  ([#809](https://github.com/xgcm/xgcm/pull/809)). The known-answer tests also check that
+  periodic padding from `inner` raises ([#811](https://github.com/xgcm/xgcm/pull/811)).
   By [Henri Drake](https://github.com/hdrake).
+- Publish to PyPI from a separate release-only job that runs in the `pypi` GitHub
+  environment with trusted publishing (`id-token`), so the build job no longer holds the
+  publishing token ([#790](https://github.com/xgcm/xgcm/pull/790)). CI now installs from a
+  committed `pixi.lock` ([#791](https://github.com/xgcm/xgcm/pull/791)) and resolves only
+  packages at least 7 days old ([#789](https://github.com/xgcm/xgcm/pull/789)); Dependabot
+  also updates pre-commit hooks ([#788](https://github.com/xgcm/xgcm/pull/788)), with
+  fixes to the pre-commit.ci config and action pin comments
+  ([#786](https://github.com/xgcm/xgcm/pull/786), [#787](https://github.com/xgcm/xgcm/pull/787)).
+  By [Julius Busecke](https://github.com/jbusecke).
+- Require pixi >= 0.82.1 and relax the pin on `pixi-build-python`
+  ([#780](https://github.com/xgcm/xgcm/pull/780), [#772](https://github.com/xgcm/xgcm/pull/772)).
+  By [Nick Hodgskin](https://github.com/VeckoTheGecko).
 
 ### Documentation
 
@@ -52,6 +65,10 @@
   (up to 5 retries, 120 s timeout) instead of failing the strict docs build on a single
   transient Zenodo timeout or 5xx error
   ([#808](https://github.com/xgcm/xgcm/pull/808)).
+  By [Henri Drake](https://github.com/hdrake).
+- The north-fold padding docs and docstrings say "grid position" rather than "physical
+  position" for the index-space location a fold reflects about
+  ([#810](https://github.com/xgcm/xgcm/pull/810)).
   By [Henri Drake](https://github.com/hdrake).
 
 ### Bugfixes
@@ -61,7 +78,7 @@
   under a Y-centered pivot (`center`/`T` or `U`). Their halo rows were two rows off.
   The fold axis now reflects each row about the pole by its grid position, the same
   way the seam (X) axis already did
-  ([#800](https://github.com/xgcm/xgcm/issues/800), [#801](https://github.com/xgcm/xgcm/pull/801)).
+  ([#801](https://github.com/xgcm/xgcm/pull/801), [#800](https://github.com/xgcm/xgcm/issues/800)).
   By [Henri Drake](https://github.com/hdrake).
 - Face-connection halos are now built by matching staggered grid positions (each point's
   index plus its position's offset, in cell units) instead of by reversing array indices,
@@ -73,13 +90,13 @@
   points the neighbouring face does not store (the shared edge of a right-to-right
   connection for a `left` field, the face corner at the end of a rotated connection) are
   now NaN instead of a value from the wrong point
-  ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)).
+  ([#806](https://github.com/xgcm/xgcm/pull/806), [#804](https://github.com/xgcm/xgcm/issues/804)).
   By [Henri Drake](https://github.com/hdrake).
 - Periodic padding of data at the `outer` position (e.g. MOM6 symmetric memory) now wraps
   with the axis period of N cells and skips the duplicated endpoint; it was one point off,
   including on the periodic seam of a north-fold grid. A width larger than the N cells now
   raises
-  ([#805](https://github.com/xgcm/xgcm/issues/805), [#807](https://github.com/xgcm/xgcm/pull/807)).
+  ([#807](https://github.com/xgcm/xgcm/pull/807), [#805](https://github.com/xgcm/xgcm/issues/805)).
   By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}

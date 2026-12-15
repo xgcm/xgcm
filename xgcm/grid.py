@@ -195,7 +195,7 @@ class Grid:
                 )
 
         # TODO - remove deprecation handling
-        # The `periodic` argument was removed in v1.0.0. Historically it
+        # The `periodic` argument was removed in v0.10.0. Historically it
         # defaulted to True, silently making every axis periodic. That default
         # is the root of several boundary-condition bugs (GH #509, #604, #624),
         # so `periodic` is gone and boundaries must now be set explicitly via
@@ -241,7 +241,7 @@ class Grid:
         # Capture the axes the user *explicitly* marked periodic (via
         # ``padding='periodic'``), before Axis construction. `_validate_folds`
         # uses this to infer a north-fold seam axis: only an explicitly-periodic
-        # axis is a seam candidate. With `periodic` removed in v1.0.0, an axis is
+        # axis is a seam candidate. With `periodic` removed in v0.10.0, an axis is
         # a seam candidate only if its `padding` was set to "periodic"; declare
         # the seam via `padding={seam: "periodic", fold_axis: {"fold": ...}}`.
         self._explicitly_periodic_axes = {
