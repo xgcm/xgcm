@@ -2,10 +2,11 @@
 
 ``diff``, ``interp``, ``min`` and ``max`` are checked for every pair of grid
 positions they support, every padding mode, and both horizontal axes, against an
-oracle that knows nothing about array indices: each field samples a smooth
-function ``F`` at its own physical points, and the result at an output point
+oracle that shares none of the operators' index arithmetic: each field samples a smooth
+function ``F`` at its own grid positions (index plus the position's offset, in
+cell units; no coordinate values are used), and the result at an output point
 ``x`` must equal the operator applied to the input's values at ``x - 1/2`` and
-``x + 1/2`` (looked up by physical location, with the padding rule applied
+``x + 1/2`` (looked up by grid position, with the padding rule applied
 outside the domain).
 
 These replace the per-position known-answer tests that lived in
@@ -19,7 +20,7 @@ import xarray as xr
 from xgcm import Grid
 
 N = 7
-# physical point coordinates of each position on an axis of N unit cells
+# grid positions (in cell units) of each position's points on an axis of N cells
 POINTS = {
     "center": np.arange(N) + 0.5,
     "left": np.arange(N) * 1.0,

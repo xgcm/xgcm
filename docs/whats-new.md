@@ -10,7 +10,7 @@
 ### Internal Changes
 
 - Strengthen the test suite: restore known-answer tests for `diff`/`interp`/`min`/`max`
-  against a physical-location oracle, make the `datasets_grid_metric` fixture's horizontal
+  against a grid-position oracle, make the `datasets_grid_metric` fixture's horizontal
   metrics positive and spatially varying (it had zero and negative X spacings, so the X
   derivative tests compared `inf` with `inf`), replace misused `pytest.xfail()` contexts and
   stale xfail markers with real assertions, remove empty tests, and set `xfail_strict = true`
