@@ -523,8 +523,12 @@ def _pad_face_connections(
                         # only the source's interior is real data
                         ortho_valid = (ortho_index >= 0) & (ortho_index < n_source)
                         ortho_index = np.clip(ortho_index, 0, n_source - 1)
-                        source_slice = source_da.isel(
-                            {source_dim: ortho_index + width}
+                        # Clipped indices repeat, so the slice's index coordinates
+                        # can hold duplicates, which older xarray cannot align when
+                        # masking. They are dropped below anyway; drop them first.
+                        source_slice = source_da.isel({source_dim: ortho_index + width})
+                        source_slice = source_slice.drop_vars(
+                            list(source_slice.coords)
                         ).where(xr.DataArray(ortho_valid, dims=[source_dim]))
 
                         if swap_axis:
