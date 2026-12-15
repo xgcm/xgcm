@@ -29,7 +29,7 @@
 ### Bugfixes
 
 - Fix the north-fold halo along the fold (Y) axis for fields on the north cell faces
-  (`right` or `outer` Y position, e.g. NEMO's V and F points or MOM6 symmetric memory)
+  (`right` or `outer` Y position, e.g. NEMO's V and F points on a T-point fold)
   under a Y-centered pivot (`center`/`T` or `U`). Their halo rows were two rows off.
   The fold axis now reflects each row about the pole by its physical position, the same
   way the seam (X) axis already did
