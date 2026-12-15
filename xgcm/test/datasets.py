@@ -552,8 +552,7 @@ def all_sgrid(request):
 
 
 def datasets_grid_metric(grid_type):
-    """Uniform grid test dataset.
-    Should eventually be extended to nonuniform grid"""
+    """Test dataset on a B or C grid with nonuniform, positive metrics."""
     xt = np.arange(4)
     xu = xt + 0.5
     yt = np.arange(5)
@@ -598,31 +597,23 @@ def datasets_grid_metric(grid_type):
     dy = 2
     dz = 20
 
-    dx_ne = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dx - 0.1, coords=[("xu", xu), ("yu", yu)]
-    )
-    dx_n = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dx - 0.2, coords=[("xt", xt), ("yu", yu)]
-    )
-    dx_e = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dx - 0.3, coords=[("xu", xu), ("yt", yt)]
-    )
-    dx_t = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dx - 0.4, coords=[("xt", xt), ("yt", yt)]
-    )
+    def _horizontal_metric(base, xdim, x, ydim, y):
+        # Positive and spatially varying in both directions, so a metric read at
+        # the wrong cell, interpolated with the wrong boundary, or a degenerate
+        # (zero/negative) spacing cannot pass unnoticed. Each position gets its
+        # own base value, so picking the wrong position is caught too.
+        values = base * (1 + 0.1 * x[:, None] + 0.05 * y[None, :] ** 2)
+        return xr.DataArray(values, coords=[(xdim, x), (ydim, y)])
 
-    dy_ne = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dy + 0.1, coords=[("xu", xu), ("yu", yu)]
-    )
-    dy_n = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dy + 0.2, coords=[("xt", xt), ("yu", yu)]
-    )
-    dy_e = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dy + 0.3, coords=[("xu", xu), ("yt", yt)]
-    )
-    dy_t = xr.DataArray(
-        np.ones([len(xt), len(yt)]) * dy + 0.4, coords=[("xt", xt), ("yt", yt)]
-    )
+    dx_ne = _horizontal_metric(dx + 0.1, "xu", xu, "yu", yu)
+    dx_n = _horizontal_metric(dx + 0.2, "xt", xt, "yu", yu)
+    dx_e = _horizontal_metric(dx + 0.3, "xu", xu, "yt", yt)
+    dx_t = _horizontal_metric(dx + 0.4, "xt", xt, "yt", yt)
+
+    dy_ne = _horizontal_metric(dy + 0.1, "xu", xu, "yu", yu)
+    dy_n = _horizontal_metric(dy + 0.2, "xt", xt, "yu", yu)
+    dy_e = _horizontal_metric(dy + 0.3, "xu", xu, "yt", yt)
+    dy_t = _horizontal_metric(dy + 0.4, "xt", xt, "yt", yt)
 
     # dz elements at horizontal tracer points
     dz_t = xr.DataArray(

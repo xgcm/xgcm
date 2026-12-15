@@ -57,6 +57,8 @@ write_to_template = '__version__ = "{version}"'
 
 [tool.pytest.ini_options]
 addopts = "-v"
+# an xfail that starts passing must be noticed (and its mark removed)
+xfail_strict = true
 
 [tool.ruff]
 exclude = [
