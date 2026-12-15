@@ -375,6 +375,20 @@ center. Some cases that need it:
 | A grid rolled by `r` columns (`np.roll(data, r, axis=x)`, index `i` → `i + r`) | `{"fold": "F", "pole": {"X": r}}` |
 | A NEMO T-pivot file that keeps its halo row `jpj` (`N` rows stored) | `{"fold": "T", "pole": {"Y": N - 1.5}}` |
 
+For example, NEMO and Oceananigans both use a T pivot, so both put the poles on
+the centres of two top-row cells. NEMO's are the centres of columns `0` and
+`Nx/2` (`x = 0.5` and `Nx/2 + 0.5`), while Oceananigans' are the centres of
+columns `Nx - 1` and `Nx/2 - 1` (`x = -0.5` and `Nx/2 - 0.5`). Folding the top
+row at its poles shows which columns are the same physical point:
+
+![Pole columns of NEMO and Oceananigans T pivots](images/fold_pole_columns.png)
+
+Because each halo point is mirrored about the pole, moving the pole by one cell
+moves every source point by two cells. Padding Oceananigans T-pivot data with the
+default `"T"` therefore gives the wrong value in every halo cell:
+
+![First halo row under the two T-pivot pole conventions](images/fold_pole_halo.png)
+
 Coordinates count from the first *stored* index, so slicing a dataset (or keeping
 NEMO's two cyclic halo columns, which must be trimmed anyway for the X axis to be
 periodic) moves the pole. Every field is then reflected about that pole: a point
