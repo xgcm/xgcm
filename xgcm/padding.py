@@ -55,7 +55,7 @@ _XGCM_BOUNDARY_KWARG_TO_XARRAY_PAD_KWARG = {
 # sits is a per-model convention, so it can be given explicitly with a
 # ``"pole"`` key in tracer-cell units (tracer cell ``i`` spans ``[i, i+1]``):
 # e.g. ``{"fold": "T", "pole": {"X": -0.5}}`` for Oceananigans' T-pivot grids,
-# whose poles sit half a cell west of NEMO's. Defaults: X pole at ``0`` (edge)
+# whose poles sit one cell west of NEMO's. Defaults: X pole at ``0`` (edge)
 # or ``0.5`` (center), the NEMO/MOM6/Oceananigans F- and U-pivot convention;
 # Y pole at the top edge of the tracer cells (edge) or the centers of the top
 # tracer row (center). The second pole is half the zonal period away.

@@ -436,7 +436,7 @@ def test_fold_matches_oceananigans_kernels(pivot, loc):
     Oceananigans stores Face-in-x on west faces (``left``) and Face-in-y on south
     faces: ``Ny + 1`` of them (``outer``) when the fold is on a face row (F
     pivot), ``Ny`` (``left``) when it is on a center row (U and T pivots). Its
-    ``TPivot`` poles sit at ``x = -1/2`` (half a cell west of NEMO's), which needs
+    ``TPivot`` poles sit at ``x = -1/2`` (one cell west of NEMO's), which needs
     an explicit ``pole``.
     """
     pole = {"X": -0.5} if pivot == "T" else None
