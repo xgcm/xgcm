@@ -13,7 +13,8 @@
 
 - The executed `grid_metrics` notebook now retries its Zenodo example-data download
   (up to 5 retries, 120 s timeout) instead of failing the strict docs build on a single
-  transient Zenodo timeout or 5xx error.
+  transient Zenodo timeout or 5xx error
+  ([#808](https://github.com/xgcm/xgcm/pull/808)).
   By [Henri Drake](https://github.com/hdrake).
 
 ### Bugfixes
