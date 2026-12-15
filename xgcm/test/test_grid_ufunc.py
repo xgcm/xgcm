@@ -1447,3 +1447,43 @@ class TestGridUFuncDispatch:
             padding="fill",
         )
         assert gridufunc(a=1) == {"a": 1}
+
+
+def test_reattach_coords_sliced_non_core_dim():
+    """Grid ops on inputs sliced along non-core dims must not fail on stale grid._ds coords (GH #591)."""
+    ds = xr.Dataset(
+        {"temp": (("time", "y_c", "x_c"), np.ones((10, 6, 4)))},
+        coords={
+            "time": np.arange(10),
+            "t_aux": ("time", np.arange(10) * 2),
+            "y_c": np.arange(6),
+            "y_g": np.arange(6) + 0.5,
+            "x_c": np.arange(4),
+            "x_g": np.arange(4) + 0.5,
+            "geolon_g": (("y_c", "x_g"), np.ones((6, 4))),
+        },
+    )
+    grid = Grid(
+        ds,
+        coords={
+            "X": {"center": "x_c", "right": "x_g"},
+            "Y": {"center": "y_c", "right": "y_g"},
+        },
+        autoparse_metadata=False,
+        padding="periodic",
+    )
+
+    # Input sliced along non-grid dim `time` without carrying `t_aux`
+    da_time_sliced = ds.temp.isel(time=slice(0, 3)).drop_vars("t_aux")
+    res_time = grid.diff(da_time_sliced, "X")
+    assert res_time.sizes["time"] == 3
+    assert "t_aux" not in res_time.coords
+    assert "x_g" in res_time.coords
+    np.testing.assert_array_equal(res_time.coords["time"].values, np.arange(3))
+
+    # Input sliced along a non-core grid dim `y_c` where grid._ds has a 2D coord `geolon_g(y_c, x_g)`
+    da_y_sliced = ds.temp.isel(y_c=slice(0, 3))
+    res_y = grid.diff(da_y_sliced, "X")
+    assert res_y.sizes["y_c"] == 3
+    assert "geolon_g" not in res_y.coords
+    assert "x_g" in res_y.coords

@@ -1110,9 +1110,11 @@ def _map_func_over_core_dims(
         # their original chunks, since the ufunc trims the padding back to the unpadded size.
         actual_chunks = arg.chunks
         return tuple(
-            true_chunksizes_per_numpy_axis[axis]
-            if axis in core_numpy_axes
-            else actual_chunks[axis]
+            (
+                true_chunksizes_per_numpy_axis[axis]
+                if axis in core_numpy_axes
+                else actual_chunks[axis]
+            )
             for axis in range(arg.ndim)
         )
 
@@ -1290,11 +1292,17 @@ def _reattach_coords(
     results_with_coords = []
     for res in results:
         # padding strips all coordinates (including dimension coordinates).
-        # Here we centrally restore them from the grid._ds.
+        # Here we centrally restore compatible coordinates from grid._ds,
+        # skipping coordinates whose non-core dimensions have a different size
+        # on `res` (e.g. inputs sliced along `time` or another non-core dim).
         all_matching_coords = {
             coord: da_coord
             for coord, da_coord in grid._ds.coords.items()
-            if all(dim in res.dims for dim in da_coord.dims)
+            if all(
+                dim in res.dims
+                and (dim in out_core_dim_names or res.sizes[dim] == da_coord.sizes[dim])
+                for dim in da_coord.dims
+            )
         }
 
         # Let coords from the input args override those from grid._ds when they
