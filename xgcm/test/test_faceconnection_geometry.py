@@ -9,8 +9,9 @@ halo must then equal that same field evaluated at the halo point's physical
 location -- an oracle that does not depend on how the padding is implemented.
 
 Points the source face does not store (e.g. the shared edge of a right-to-right
-connection for a left-staggered field) must come back as NaN, never as a value
-from a neighbouring point.
+connection for a left-staggered field, or the face corner at the end of a
+rotated seam) must come back as NaN -- never as a value from a neighbouring
+point, nor as the fill/extend placeholder of the source's own boundary.
 """
 
 import numpy as np
@@ -57,6 +58,11 @@ CASES = {
         [[0, 1], [-1, 0]],
         [N, N],
     ),
+    "y_to_x": (
+        {0: {"Y": (None, (1, "X", False))}, 1: {"X": ((0, "Y", False), None)}},
+        [[0, -1], [1, 0]],
+        [N, N],
+    ),
     "x_to_y_reversed": (
         {0: {"X": (None, (1, "Y", True))}, 1: {"Y": (None, (0, "X", True))}},
         [[0, -1], [1, 0]],
@@ -89,7 +95,7 @@ def _sample(kind, face, A, b, xs, ys):
     return local[0] if kind == "u" else local[1]
 
 
-def _setup(case):
+def _setup(case, padding="fill", fill_value=np.nan):
     fc, A, b = CASES[case]
     ds = xr.Dataset(
         coords={
@@ -106,8 +112,8 @@ def _setup(case):
         ds,
         coords={"X": {"center": "x", "left": "xl"}, "Y": {"center": "y", "left": "yl"}},
         face_connections={"face": fc},
-        padding="fill",
-        fill_value=np.nan,
+        padding=padding,
+        fill_value=fill_value,
         autoparse_metadata=False,
     )
     return ds, grid, fc, A, b
@@ -137,8 +143,13 @@ def _connected_edges(fc):
 @pytest.mark.parametrize("case", list(CASES))
 @pytest.mark.parametrize("kind", ["c", "u", "v", "q"])
 @pytest.mark.parametrize("width", [1, 2])
-def test_halo_matches_physical_field(case, kind, width):
-    ds, grid, fc, A, b = _setup(case)
+@pytest.mark.parametrize(
+    "padding, fill_value", [("fill", np.nan), ("fill", 0.0), ("extend", None)]
+)
+def test_halo_matches_physical_field(case, kind, width, padding, fill_value):
+    # A non-NaN fill or `extend` on the unconnected edges must not leak into
+    # the connected halo (where a stored value is missing it must be NaN).
+    ds, grid, fc, A, b = _setup(case, padding, fill_value)
     xs, ys = POS[kind]
     for face, axis, side in _connected_edges(fc):
         pw = {axis: (width, 0) if side == "left" else (0, width)}
@@ -178,7 +189,7 @@ def test_halo_matches_physical_field(case, kind, width):
     ],
 )
 def test_unstored_points_are_nan(case, kind, n_missing):
-    ds, grid, fc, _, _ = _setup(case)
+    ds, grid, fc, _, _ = _setup(case, fill_value=0.0)
     face, axis, side = next(iter(_connected_edges(fc)))
     pw = {axis: (1, 0) if side == "left" else (0, 1)}
     out = _pad(ds, grid, kind, pw).isel(face=face).values
@@ -187,8 +198,9 @@ def test_unstored_points_are_nan(case, kind, n_missing):
 
 
 def test_corner_diff_across_rotated_seam():
-    """``grid.diff`` of a corner field across a rotated seam uses the right halo."""
-    ds, grid, *_ = _setup("x_to_y")
+    """``grid.diff`` of a corner field across a rotated seam uses the right halo,
+    and is NaN (not a fill-value artefact) where it needs the face corner."""
+    ds, grid, *_ = _setup("x_to_y", fill_value=0.0)
     result = grid.diff(ds.q, "X").isel(face=0).values  # left -> center, pads right
     xc, ye = POS["v"]
     expected = _sample("q", 0, None, None, xc + 0.5, ye) - _sample(
@@ -205,3 +217,15 @@ def test_staggered_scalar_across_rotated_seam_raises():
     ds, grid, *_ = _setup("x_to_y")
     with pytest.raises(ValueError, match="half a cell away"):
         pad(ds.u, grid, padding_width={"X": (0, 1)})
+
+
+@pytest.mark.parametrize("case", ["x_to_y", "right_right_reversed"])
+def test_dask_matches_numpy(case):
+    ds, grid, *_ = _setup(case, fill_value=0.0)
+    pw = {"X": (2, 2), "Y": (1, 1)}
+    expected = pad({"X": ds.u}, grid, padding_width=pw, other_component={"Y": ds.v})
+    dsc = ds.chunk({"face": 1})
+    _, grid_c, *_ = _setup(case, fill_value=0.0)
+    result = pad({"X": dsc.u}, grid_c, padding_width=pw, other_component={"Y": dsc.v})
+    assert result.chunks is not None
+    xr.testing.assert_allclose(result.compute(), expected)
