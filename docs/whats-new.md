@@ -7,7 +7,7 @@
 
 ### Breaking Changes
 
-- Padding a staggered field as a scalar across a rotated face connection (e.g. `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a `ValueError`. Its halo would need the neighbouring face's other vector component, so the result was silently wrong. Pass the component as a vector, `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use `diff_2d_vector`/`interp_2d_vector` ([#FCPR](https://github.com/xgcm/xgcm/pull/FCPR)). By [Henri Drake](https://github.com/hdrake).
+- Padding a staggered field as a scalar across a rotated face connection (e.g. `grid.diff(u, "X")` with a u-point `u` on an LLC or cubed-sphere grid) now raises a `ValueError`. Its halo would need the neighbouring face's other vector component, so the result was silently wrong. Pass the component as a vector, `grid.diff({"X": u}, "X", other_component={"Y": v})`, or use `diff_2d_vector`/`interp_2d_vector` ([#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
 
 ### Internal Changes
 
@@ -15,7 +15,7 @@
 
 ### Bugfixes
 
-- Face-connection halos are now built by matching physical locations. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated (axis-swapping) connections, as were `left`/`right` fields across reversed connections and `outer` fields across any connection, which picked up the duplicated endpoint. Halo points the neighbouring face does not store (the shared edge of a right-to-right connection for a `left` field, the face corner at the end of a rotated connection) are now NaN instead of a value from the wrong point ([#FCISSUE](https://github.com/xgcm/xgcm/issues/FCISSUE), [#FCPR](https://github.com/xgcm/xgcm/pull/FCPR)). By [Henri Drake](https://github.com/hdrake).
+- Face-connection halos are now built by matching physical locations. Edge-staggered fields (corner points, and the vector component along the edge) were one cell off across rotated (axis-swapping) connections, as were `left`/`right` fields across reversed connections and `outer` fields across any connection, which picked up the duplicated endpoint. Halo points the neighbouring face does not store (the shared edge of a right-to-right connection for a `left` field, the face corner at the end of a rotated connection) are now NaN instead of a value from the wrong point ([#804](https://github.com/xgcm/xgcm/issues/804), [#806](https://github.com/xgcm/xgcm/pull/806)). By [Henri Drake](https://github.com/hdrake).
 
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
