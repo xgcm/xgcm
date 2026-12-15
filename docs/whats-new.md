@@ -13,6 +13,8 @@
 
 ### Bugfixes
 
+- Periodic padding of data at the `outer` position now wraps with the axis period (N cells) and skips the duplicated endpoint; it was one point off. Periodic padding of `inner` data, whose halo is not stored, now raises instead of returning a two-cell difference at the boundary. By [Henri Drake](https://github.com/hdrake).
+
 ## v0.10.1 (2026/07/20) {#whats-new-0-10-1}
 
 

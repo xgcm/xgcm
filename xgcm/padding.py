@@ -572,6 +572,45 @@ def _pad_face_connections(
     )
 
 
+def _pad_periodic_outer_inner(
+    da: xr.DataArray, dim: str, position: str, widths: Tuple[int, int], ax: str
+) -> xr.DataArray:
+    """Periodic padding for the ``outer`` and ``inner`` positions.
+
+    ``xarray.pad(mode="wrap")`` assumes the period equals the dim length, which
+    only holds for ``center``/``left``/``right``. An ``outer`` dim of N cells has
+    N+1 points, the last duplicating the first (x = 0 and x = N are the same
+    face), so the halo must wrap with period N and skip the duplicate. An
+    ``inner`` dim has N-1 points and omits that face altogether, so a periodic
+    halo would need a value that is not stored: raise instead.
+    """
+    if position == "inner":
+        raise ValueError(
+            f"Cannot pad axis {ax!r} periodically for data at the 'inner' "
+            f"position (dim {dim!r}): inner omits the face at the periodic "
+            f"boundary, so the halo is not stored. Use data at another "
+            f"position, or a non-periodic padding."
+        )
+    n_cells = da.sizes[dim] - 1
+    left, right = widths
+    if max(left, right) > n_cells:
+        raise ValueError(
+            f"Periodic padding width {widths} along {dim!r} exceeds the "
+            f"{n_cells} cells of the axis."
+        )
+    # x = -left..-1 is x = N-left..N-1; x = N+1..N+right is x = 1..right
+    pieces = [
+        da.isel({dim: slice(n_cells - left, n_cells)}),
+        da,
+        da.isel({dim: slice(1, 1 + right)}),
+    ]
+    padded = xr.concat(pieces, dim=dim, coords="minimal", compat="override")
+    # match xarray.pad, which blanks the dimension coordinate in the halo
+    if dim in da.coords:
+        padded = padded.drop_vars(dim)
+    return padded
+
+
 def _pad_basic(
     da: xr.DataArray,
     grid: Grid,
@@ -592,7 +631,7 @@ def _pad_basic(
         if all(w == 0 for w in widths):
             continue
         axis = grid.axes[ax]
-        _, dim = axis._get_position_name(da)
+        position, dim = axis._get_position_name(da)
         ax_padding = padding[ax]
         # A boundary condition is genuinely required whenever this edge is
         # actually padded (non-zero width). If none was specified (``None``)
@@ -606,6 +645,9 @@ def _pad_basic(
                 f"(``Grid(..., padding=...)``) or pass ``padding=`` to the "
                 f"grid method."
             )
+        if ax_padding == "periodic" and position in ("outer", "inner"):
+            da_padded = _pad_periodic_outer_inner(da_padded, dim, position, widths, ax)
+            continue
         # translate padding and kwargs to xarray.pad syntax
         ax_padding = _XGCM_BOUNDARY_KWARG_TO_XARRAY_PAD_KWARG[ax_padding]
         if ax_padding == "constant":
