@@ -30,6 +30,7 @@ jobs:
     continue-on-error: ${{ matrix.pixi-env == 'test-nightly' }}
     permissions:
       contents: read
+      id-token: write # Codecov OIDC upload (master is protected, so tokenless uploads are rejected)
     timeout-minutes: 60
     defaults:
       run:
@@ -72,11 +73,15 @@ jobs:
       - name: Upload code coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          file: ./coverage.xml
+          files: ./coverage.xml
           flags: unittests
           env_vars: PIXI_ENV
           name: codecov-umbrella
-          fail_ci_if_error: false
+          use_oidc: true
+          # Fork PRs get no OIDC token; codecov-action then falls back to a
+          # tokenless upload, which Codecov may rate-limit. Fail CI on upload
+          # errors only for runs in this repository, where OIDC is used.
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   all-tests:
     name: All tests passed
