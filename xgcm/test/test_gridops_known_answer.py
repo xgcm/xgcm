@@ -95,17 +95,19 @@ def _grid_2d():
 @pytest.mark.parametrize("source, target", PAIRS)
 @pytest.mark.parametrize("padding", ["periodic", "fill", "extend"])
 def test_1d_gridop_known_answer(axis, op, source, target, padding):
-    if padding == "periodic" and "inner" in (source, target):
-        # `inner` omits the periodic boundary face, so a periodic halo is not
-        # stored. xgcm#807 makes this raise; once it lands, this skip should
-        # become a `pytest.raises(ValueError)`.
-        pytest.skip("periodic padding of `inner` is ill-defined")
     ds, grid = _grid_2d()
     other = "Y" if axis == "X" else "X"
     along, across = f"{axis.lower()}_{source}", f"{other.lower()}_center"
     x_in, y = POINTS[source], POINTS["center"]
     # the factor G varying across the other axis checks nothing is mixed up
     da = xr.DataArray(F(x_in)[:, None] * G(y)[None, :], dims=[along, across])
+    if padding == "periodic" and source == "inner":
+        # `inner` omits the periodic boundary face, so its periodic halo is not
+        # stored and padding it raises (#807). center -> inner needs no halo and
+        # is checked below like any other pair.
+        with pytest.raises(ValueError, match="inner"):
+            getattr(grid, op)(da, axis, to=target, padding=padding)
+        return
 
     result = getattr(grid, op)(
         da, axis, to=target, padding=padding, fill_value=FILL_VALUE
