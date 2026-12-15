@@ -125,6 +125,9 @@ def test_average_unmatched_missing():
 def _run_single_derivative_test(grid, axis, fld, dx):
     dvar_dx = grid.derivative(fld, axis)
     expected = grid.diff(fld, axis) / dx
+    # guard against a degenerate metric fixture (a zero spacing makes both
+    # sides inf/NaN, which `.equals` would treat as equal)
+    assert np.isfinite(dvar_dx.values).all()
 
     # Grid operations now always preserve compatible non-dimension coords
     # (GH #382); compare the underlying values by dropping them on both sides.
