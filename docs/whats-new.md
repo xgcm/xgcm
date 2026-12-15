@@ -5,6 +5,14 @@
 
 ### New Features
 
+- The north-fold padding accepts an optional `"pole"` key giving the pole's location
+  along each axis, e.g. `{"fold": "T", "pole": {"X": -0.5}}` for Oceananigans' T-pivot
+  grids. The pivot type only fixes the sublattice the pole lies on, and models differ on
+  where along each axis it sits. This also covers rolled grids and files that keep halo
+  rows ([#ISSUE2](https://github.com/xgcm/xgcm/issues/ISSUE2),
+  [#PR2](https://github.com/xgcm/xgcm/pull/PR2)).
+  By [Henri Drake](https://github.com/hdrake).
+
 ### Breaking Changes
 
 - Padding a `left` or `inner` fold-axis (Y) field across a Y-edge north-fold pivot

@@ -350,6 +350,34 @@ grid's own axis names; it resolves to the same four. For example
 (any non-center Y position — `left`, `right`, `inner`, `outer` — counts as an
 edge).
 
+### Where the pole sits
+
+The pivot only says which sublattice the pole is on. *Where* it sits along each
+axis is a separate, per-model convention. Coordinates here are in tracer-cell
+units, with tracer cell `i` spanning `[i, i+1]` on each axis. By default xgcm
+puts the poles at:
+
+- **X:** `0` for an edge pivot (`corner`/`u`) or `0.5` for a center pivot
+  (`center`/`v`), with the second pole half the zonal period away. This matches
+  MOM6, NEMO, and Oceananigans' F- and U-pivot grids.
+- **Y:** the top edge of the tracer cells, `N`, for an edge pivot, or the centers
+  of the top tracer row, `N - 0.5`, for a center pivot, where `N` is the number
+  of tracer rows.
+
+When your data differ, give the pole explicitly with a `"pole"` key. It must lie
+on the pivot's sublattice: a whole number for an edge, a half-integer for a
+center. Some cases that need it:
+
+| Data | Fold padding |
+|---|---|
+| Oceananigans `TPivot` (poles half a cell west of NEMO's) | `{"fold": "T", "pole": {"X": -0.5}}` |
+| A grid rolled east by `r` columns | `{"fold": "F", "pole": {"X": r}}` |
+| A NEMO T-pivot file that keeps its halo row `jpj` (`N` rows stored) | `{"fold": "T", "pole": {"Y": N - 1.5}}` |
+
+Every field is then reflected about that pole: a point at `(x, y)` takes its value
+from `(2 x_p - x, 2 y_p - y)`. If a halo row's mirror partner is not stored, for
+instance because the pole lies above the top stored row, padding raises an error.
+
 ### How the halo is filled
 
 To evaluate an operator across the top edge, xgcm pads a northern **halo** by

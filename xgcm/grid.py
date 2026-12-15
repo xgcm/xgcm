@@ -33,7 +33,7 @@ from .grid_ufunc import (
     apply_as_grid_ufunc,
 )
 from .metrics import iterate_axis_combinations
-from .padding import _is_fold_padding, pad
+from .padding import _is_fold_padding, _resolve_pivot, _resolve_pole, pad
 
 from typing import Literal
 
@@ -445,7 +445,15 @@ class Grid:
                 "seam_axis": seam_candidates[0],
                 "pivot": padding["fold"],
                 "south": padding["south"],
+                "pole": padding["pole"],
             }
+            # check the pole now so a bad one fails at construction
+            _resolve_pole(
+                padding["pole"],
+                _resolve_pivot(padding["fold"], axname, seam_candidates[0]),
+                axname,
+                seam_candidates[0],
+            )
 
         if self._folds and self._face_connections is not None:
             raise NotImplementedError(
