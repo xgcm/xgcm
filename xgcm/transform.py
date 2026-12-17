@@ -126,6 +126,11 @@ def _interp_1d_conservative(phi, theta_1, theta_2, theta_hat_1, theta_hat_2, out
                 # there is no overlap between the cell and the bin
                 pass
             elif theta_max == theta_min:
+                # a cell with uniform theta goes into a single bin. Bins are
+                # half-open [theta_hat_1, theta_hat_2) except the last one, so
+                # a cell on an interior bin edge is not counted twice.
+                if theta_min == theta_hat_2[j] and j < m - 1:
+                    continue
                 if np.isnan(output[j]):
                     output[j] = phi[i]
                 else:
