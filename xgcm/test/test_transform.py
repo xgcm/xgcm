@@ -584,7 +584,10 @@ cases = {
             "coords": {"Z": {"center": "depth", "outer": "depth_bnds"}},
             "autoparse_metadata": False,
         },
-        "error": True,  # this will still fail in the mid level tests but should succeed in the high level version (due to implementing interp on the high level method)
+        # target data is not on the cell bounds. The high-level `Grid.transform`
+        # interpolates it there first; the mid-level function has no check for
+        # this and currently fails with an xarray dimension error (ValueError)
+        "error": True,
         "transform_kwargs": {
             "method": "conservative",
             "target_data": "temp",
@@ -672,7 +675,6 @@ cases = {
             "data",
             [30, 20, 10],
         ),
-        "error": True,  # this will still fail in the mid level tests but should succeed in the high level version (due to implementing interp on the high level method)
         "grid_kwargs": {
             "coords": {"Z": {"center": "depth", "outer": "depth_bnds"}},
             "autoparse_metadata": False,
@@ -985,7 +987,7 @@ def test_mid_level_linear(linear_cases):
         target_data = source[source_dim]
 
     if error_flag:
-        with pytest.xfail():
+        with pytest.raises(ValueError):
             interpolated = linear_interpolation(
                 source.data,
                 target_data,
@@ -1037,7 +1039,7 @@ def test_mid_level_conservative(conservative_cases):
     if target_data is None:
         target_data = source[bounds_dim]
     if error_flag:
-        with pytest.xfail():
+        with pytest.raises(ValueError):
             transformed = conservative_interpolation(
                 source.data,
                 target_data,

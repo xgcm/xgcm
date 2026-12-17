@@ -30,6 +30,7 @@ jobs:
     continue-on-error: ${{ matrix.pixi-env == 'test-nightly' }}
     permissions:
       contents: read
+      id-token: write # Codecov OIDC upload (master is protected, so tokenless uploads are rejected)
     timeout-minutes: 60
     defaults:
       run:
@@ -70,13 +71,17 @@ jobs:
         run: |
           pixi run -e ${{matrix.pixi-env}} tests --cov=./ --cov-report=xml
       - name: Upload code coverage to Codecov
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          file: ./coverage.xml
+          files: ./coverage.xml
           flags: unittests
           env_vars: PIXI_ENV
           name: codecov-umbrella
-          fail_ci_if_error: false
+          use_oidc: true
+          # Fork PRs get no OIDC token; codecov-action then falls back to a
+          # tokenless upload, which Codecov may rate-limit. Fail CI on upload
+          # errors only for runs in this repository, where OIDC is used.
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   all-tests:
     name: All tests passed
@@ -115,4 +120,4 @@ jobs:
           persist-credentials: false
 
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@3dc1ecc9bcb9e94e9b2c709687979e1298497054 # v0.6.2
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
