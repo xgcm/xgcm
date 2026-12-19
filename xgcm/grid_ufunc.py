@@ -1110,9 +1110,11 @@ def _map_func_over_core_dims(
         # their original chunks, since the ufunc trims the padding back to the unpadded size.
         actual_chunks = arg.chunks
         return tuple(
-            true_chunksizes_per_numpy_axis[axis]
-            if axis in core_numpy_axes
-            else actual_chunks[axis]
+            (
+                true_chunksizes_per_numpy_axis[axis]
+                if axis in core_numpy_axes
+                else actual_chunks[axis]
+            )
             for axis in range(arg.ndim)
         )
 

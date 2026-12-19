@@ -243,7 +243,10 @@ def test_get_metric_with_conditions_02b():
 
     get_metric = grid.get_metric(ds.v, ("X", "Y"))
 
-    expected_metric = grid.interp(ds["area_e"], ("X", "Y"))
+    # get_metric interpolates metrics with 'extend' padding, whatever the grid's
+    # own padding is (here 'periodic'); with nonuniform metrics the two differ
+    # at the boundary.
+    expected_metric = grid.interp(ds["area_e"], ("X", "Y"), padding="extend")
 
     xr.testing.assert_allclose(get_metric, expected_metric)
 
@@ -290,7 +293,8 @@ def test_get_metric_with_conditions_04a():
 
     get_metric = grid.get_metric(ds.v, ("X", "Y"))
 
-    interp_metric = grid.interp(ds.dx_t, "Y")
+    # get_metric interpolates with 'extend' padding (not the grid's 'periodic')
+    interp_metric = grid.interp(ds.dx_t, "Y", padding="extend")
     expected_metric = (interp_metric * ds.dy_n).reset_coords(drop=True)
 
     # Grid operations now always preserve compatible non-dimension coords
@@ -307,8 +311,9 @@ def test_get_metric_with_conditions_04b():
 
     get_metric = grid.get_metric(ds.v, ("X", "Y"))
 
-    interp_metric_1 = grid.interp(ds.dx_t, "Y")
-    interp_metric_2 = grid.interp(ds.dy_t, "Y")
+    # get_metric interpolates with 'extend' padding (not the grid's 'periodic')
+    interp_metric_1 = grid.interp(ds.dx_t, "Y", padding="extend")
+    interp_metric_2 = grid.interp(ds.dy_t, "Y", padding="extend")
     expected_metric = (interp_metric_1 * interp_metric_2).reset_coords(drop=True)
 
     # Grid operations now always preserve compatible non-dimension coords

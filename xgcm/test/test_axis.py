@@ -108,6 +108,3 @@ def test_get_axis_dim_num(periodic_1d):
     da = ds["data_g"]
     num = axis._get_axis_dim_num(da)
     assert num == da.get_axis_num("XG")
-
-
-def test_assert_axes_equal(): ...

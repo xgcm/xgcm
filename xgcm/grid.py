@@ -33,7 +33,7 @@ from .grid_ufunc import (
     apply_as_grid_ufunc,
 )
 from .metrics import iterate_axis_combinations
-from .padding import _is_fold_padding, pad
+from .padding import _is_fold_padding, _resolve_pivot, _resolve_pole, pad
 
 from typing import Literal
 
@@ -103,7 +103,7 @@ class Grid:
             boundaries. The default (``None``)
             applies no boundary condition: operations that require padding along
             such an axis raise an informative error instead of silently wrapping.
-            (This is a change from xgcm < 1.0, where the grid defaulted to
+            (This is a change from xgcm < 0.10, where the grid defaulted to
             periodic. Pass ``padding='periodic'`` to recover the old behavior.)
 
             * None:  Do not apply any boundary conditions. Raise an error if
@@ -195,7 +195,7 @@ class Grid:
                 )
 
         # TODO - remove deprecation handling
-        # The `periodic` argument was removed in v1.0.0. Historically it
+        # The `periodic` argument was removed in v0.10.0. Historically it
         # defaulted to True, silently making every axis periodic. That default
         # is the root of several boundary-condition bugs (GH #509, #604, #624),
         # so `periodic` is gone and boundaries must now be set explicitly via
@@ -234,14 +234,14 @@ class Grid:
         padding_dict = self._map_kwargs_over_axes(padding, axes=all_axes)
         # Any axis without an explicit padding keeps ``None`` (no boundary
         # condition). Padding-requiring operations on such axes raise rather than
-        # silently wrapping, which was the pre-1.0 `periodic=True` default.
+        # silently wrapping, which was the pre-0.10 `periodic=True` default.
         # TODO: In the future we want this the only place where we store these.
         # TODO: This info needs to then be accessible to e.g. pad()
 
         # Capture the axes the user *explicitly* marked periodic (via
         # ``padding='periodic'``), before Axis construction. `_validate_folds`
         # uses this to infer a north-fold seam axis: only an explicitly-periodic
-        # axis is a seam candidate. With `periodic` removed in v1.0.0, an axis is
+        # axis is a seam candidate. With `periodic` removed in v0.10.0, an axis is
         # a seam candidate only if its `padding` was set to "periodic"; declare
         # the seam via `padding={seam: "periodic", fold_axis: {"fold": ...}}`.
         self._explicitly_periodic_axes = {
@@ -445,6 +445,14 @@ class Grid:
                 "seam_axis": seam_candidates[0],
                 "pivot": padding["fold"],
                 "south": padding["south"],
+                "pole": padding["pole"],
+                # resolved (and validated) now, so a bad pole fails at construction
+                "resolved_pole": _resolve_pole(
+                    padding["pole"],
+                    _resolve_pivot(padding["fold"], axname, seam_candidates[0]),
+                    axname,
+                    seam_candidates[0],
+                ),
             }
 
         if self._folds and self._face_connections is not None:
