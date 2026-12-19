@@ -18,6 +18,11 @@
 
 ### Bugfixes
 
+- When computing a derivative for a single time, use the layer thickness at that
+  time and grid position. This also applies to other scalar grid coordinates
+  ([#795](https://github.com/xgcm/xgcm/pull/795), [#611](https://github.com/xgcm/xgcm/issues/611)).
+  By [Boulea7](https://github.com/Boulea7).
+
 ## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
 
 
