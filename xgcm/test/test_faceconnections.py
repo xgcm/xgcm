@@ -127,10 +127,6 @@ def cubed_sphere_connections():
     }
 
 
-def test_connection_errors(ds):
-    pass
-
-
 @pytest.mark.parametrize("face_coord_dim", [True, False])
 def test_create_connected_grid(ds, ds_face_connections_x_to_x, face_coord_dim):
     #

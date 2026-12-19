@@ -76,25 +76,21 @@ class TestInvalidGrid:
                 autoparse_metadata=False,
             )
 
+    @pytest.mark.xfail(
+        reason="Position lengths are not validated at construction yet, so "
+        "an `outer` dim of the same length as `center` is accepted.",
+        raises=pytest.fail.Exception,
+        strict=True,
+    )
     def test_inconsistent_lengths(self):
-        # TODO incompatible lengths (e.g. outer dim not 1 element longer than center dim)
-        ...
-
-
-class TestGrid:
-    def test_init(self): ...
-
-    def test_kwargs_mapped_over_multiple_axes(self): ...
-
-    def test_repr(self): ...
-
-    def test_properties(self):
-        # test boundaries
-
-        # test face connections
-
-        # test metrics
-        ...
+        # an `outer` dim must be one element longer than the `center` dim
+        ds = xr.Dataset(coords={"xc": np.arange(5) + 0.5, "xg": np.arange(5.0)})
+        with pytest.raises(ValueError, match="outer"):
+            Grid(
+                ds,
+                coords={"X": {"center": "xc", "outer": "xg"}},
+                autoparse_metadata=False,
+            )
 
 
 def periodic_1d_single_pos():
@@ -379,22 +375,24 @@ def test_cumsum_reverse_rejects_non_integrated_axis():
     [
         "fill",
         "extend",
+        "periodic",
         {"X": "fill", "Y": "extend"},
-        {"X": "extend", "Y": "fill"},
+        {"X": "extend", "Y": "periodic"},
     ],
 )
-def test_dask_vs_eager(all_datasets, func, padding):
+@pytest.mark.parametrize("variable", ["tracer", "u", "v"])
+@pytest.mark.parametrize("axis", ["X", "Y"])
+def test_dask_vs_eager(func, padding, variable, axis):
     ds, coords, metrics = datasets_grid_metric("C")
     grid = Grid(ds, coords=coords, autoparse_metadata=False)
-    grid_method = getattr(grid, func)
-    eager_result = grid_method(ds.tracer, "X", padding=padding)
+    eager_result = getattr(grid, func)(ds[variable], axis, padding=padding)
 
-    ds = ds.chunk({"xt": 1, "yt": 1, "time": 1, "zt": 1})
+    ds = ds.chunk({"xt": 1, "yt": 1, "xu": 1, "yu": 1, "time": 1, "zt": 1})
     grid = Grid(ds, coords=coords, autoparse_metadata=False)
-    grid_method = getattr(grid, func)
-    dask_result = grid_method(ds.tracer, "X", padding=padding).compute()
+    dask_result = getattr(grid, func)(ds[variable], axis, padding=padding)
+    assert dask_result.chunks is not None
 
-    xr.testing.assert_allclose(dask_result, eager_result)
+    xr.testing.assert_allclose(dask_result.compute(), eager_result)
 
 
 @pytest.mark.parametrize("func", ["diff_2d_vector", "interp_2d_vector"])
@@ -792,12 +790,6 @@ def test_boundary_kwarg_same_as_grid_constructor_kwarg():
         ("fill", {"X": "fill", "Y": "fill"}),
         ("extend", {"X": "extend", "Y": "extend"}),
         ({"X": "extend", "Y": "fill"}, {"X": "extend", "Y": "fill"}),
-        pytest.param(
-            "fill",
-            {"X": "fill", "Y": "extend"},
-            marks=pytest.mark.xfail,
-            id="padding not equal to padding_expected",
-        ),
     ],
 )
 @pytest.mark.parametrize("fill_value", [None, 0.1])
@@ -817,6 +809,24 @@ def test_interp_like(
     )
 
     xr.testing.assert_allclose(interp_metric, expected_metric)
+
+
+@pytest.mark.parametrize(
+    "metric_axes, metric_name", [("Y", "dy_ne"), (["Y", "X"], "area_n")]
+)
+def test_interp_like_uses_requested_padding(metric_axes, metric_name):
+    # `interp_like` must apply the padding it is given, not the grid default:
+    # with a "fill" grid and padding="extend" requested, the result must match
+    # `interp` with "extend" and differ from the grid-default "fill" result.
+    ds, coords, _ = datasets_grid_metric("C")
+    grid = Grid(ds, coords=coords, padding="fill", autoparse_metadata=False)
+    grid.set_metrics(metric_axes, metric_name)
+    metric = grid._metrics[frozenset(metric_axes)][0]
+    interp_metric = grid.interp_like(metric, ds.u, padding="extend", fill_value=None)
+    with_extend = grid.interp(ds[metric_name], metric_axes, padding="extend")
+    with_fill = grid.interp(ds[metric_name], metric_axes, padding="fill")
+    xr.testing.assert_allclose(interp_metric, with_extend)
+    assert not np.allclose(interp_metric.values, with_fill.values, equal_nan=True)
 
 
 def test_input_not_dims():

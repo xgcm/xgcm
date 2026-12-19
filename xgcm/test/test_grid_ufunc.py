@@ -1017,14 +1017,6 @@ class TestPadAfterUFunc:
         grid.cumsum(ds.drF, "Z", padding="extend")
 
 
-class TestDaskNoOverlap:
-    def test_chunked_non_core_dims(self):
-        # Create 2D test data
-        ...
-
-    def test_chunked_core_dims_overlap_turned_off(self): ...
-
-
 class TestDaskOverlap:
     def test_chunked_core_dims_unchanging_chunksize(self):
         def diff_center_to_left(a):
