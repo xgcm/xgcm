@@ -18,6 +18,13 @@
 
 ### Bugfixes
 
+- Fix SGRID metadata parsing in `xgcm.sgrid.get_axis_positions_and_coords` when face or
+  volume dimension names contain node dimension names as substrings, vary in whitespace
+  around colons/parentheses, or omit optional `(padding: ...)` specifiers
+  ([#686](https://github.com/xgcm/xgcm/issues/686)).
+  By [Joshua Pinckard](https://github.com/JoshuaPinckard).
+
+
 ## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
 
 

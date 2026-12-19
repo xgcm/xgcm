@@ -1,6 +1,57 @@
+import re
 from collections import OrderedDict
 
 # import cf_xarray
+
+_SGRID_DIM_ENTRY_RE = re.compile(
+    r"""
+    (?P<cell_dim>[^\s():]+)
+    \s*:\s*
+    (?P<node_dim>[^\s():]+)
+    (?:\s*\(\s*padding\s*:\s*(?P<padding>[^\s():]+)\s*\))?
+    """,
+    re.VERBOSE,
+)
+
+
+def _parse_sgrid_dim_mapping(
+    dim_str: str, attr_name: str
+) -> list[tuple[str, str, str]]:
+    """Parse an SGRID dimension mapping attribute into (cell_dim, node_dim, padding) tuples.
+
+    Supports SGRID 0.3 syntax ``cell_dim: node_dim (padding: type)`` with optional
+    whitespace around colons and parentheses, as well as omitted ``(padding: ...)``
+    clauses (which default to ``"none"`` per the SGRID conventions).
+    """
+    text = dim_str.strip()
+    if not text:
+        raise ValueError(f"Empty SGRID '{attr_name}' attribute.")
+
+    entries: list[tuple[str, str, str]] = []
+    pos = 0
+    while pos < len(text):
+        match = _SGRID_DIM_ENTRY_RE.match(text, pos)
+        if match is None:
+            raise ValueError(
+                f"Could not parse SGRID '{attr_name}' attribute: {dim_str!r}."
+            )
+        entries.append(
+            (
+                match.group("cell_dim"),
+                match.group("node_dim"),
+                match.group("padding") or "none",
+            )
+        )
+        pos = match.end()
+        if pos < len(text):
+            if not text[pos].isspace():
+                raise ValueError(
+                    f"Could not parse SGRID '{attr_name}' attribute: {dim_str!r}."
+                )
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+
+    return entries
 
 
 def assert_valid_sgrid(ds):
@@ -153,14 +204,14 @@ def get_axis_positions_and_coords(ds, axis_name):
 
     # Due to the way vertical coordinates are represented with a 2D dataset
     # using SGRID catch this case and handle before general cases:
-    if (axis_name == "Z") & ("vertical_dimensions" in ds[sgrid_grid_name].attrs):
+    if axis_name == "Z" and "vertical_dimensions" in ds[sgrid_grid_name].attrs:
         vert_dim = ds[sgrid_grid_name].attrs["vertical_dimensions"]
-        # Account for fact that there may or may not be a space after ':'
-        vert_dim = vert_dim.replace(":", " ").split()
-
-        node_dim_name = vert_dim[1]
-        cell_dim_name = vert_dim[0]
-        cell_pad = vert_dim[3].replace(")", "")
+        vert_entries = _parse_sgrid_dim_mapping(vert_dim, "vertical_dimensions")
+        if len(vert_entries) != 1:
+            raise IndexError(
+                f"Found {len(vert_entries)} vertical_dimensions entries. Expecting 1."
+            )
+        cell_dim_name, node_dim_name, cell_pad = vert_entries[0]
 
     else:
         # Nodes
@@ -180,51 +231,31 @@ def get_axis_positions_and_coords(ds, axis_name):
             )
 
         # Edges/Faces/Volume
-        # If 2D dataset extract from face_dimensions
         if sgrid_grid_dim in [1, 2]:
-            cell_dim = ds[sgrid_grid_name].attrs["face_dimensions"]
-            # Account for fact that there may or may not be a space after ':'
-            cell_dim = cell_dim.replace(":", " ").split()
-
-            # Find the face dimension that matches the node dimension
-            dim = [s[0] for s in enumerate(cell_dim) if node_dim_name in s[1]]
-            if len(dim) != 1:
-                raise IndexError(
-                    f"Found {len(dim)} face_dimensions corresponding to node_dimension '{node_dim_name}'. Expecting 1."
-                )
-
-            cell_dim_name = cell_dim[dim[0] - 1]
-            cell_pad = cell_dim[dim[0] + 2].replace(")", "")
-
-        # If 3D dataset extract from volume_dimensions
+            dim_attr = "face_dimensions"
         elif sgrid_grid_dim == 3:
-            cell_dim = ds[sgrid_grid_name].attrs["volume_dimensions"]
-            cell_dim = cell_dim.replace(":", " ").split()
-
-            # Find the face dimension that matches the node dimension
-            dim = [s[0] for s in enumerate(cell_dim) if node_dim_name in s[1]]
-            if len(dim) != 1:
-                raise IndexError(
-                    f"Found {len(dim)} face_dimensions corresponding to node_dimension '{node_dim_name}'. Expecting 1."
-                )
-
-            cell_dim_name = cell_dim[dim[0] - 1]
-            cell_pad = cell_dim[dim[0] + 2].replace(")", "")
-
-            # Check for face dimensions
-            # This does not need doing as no additional information compared to
-            # that in node and volume dimensions
-            # ['face1_dimensions', 'face2_dimensions', 'face3_dimensions']
-
+            dim_attr = "volume_dimensions"
         else:
             raise ValueError(
                 f"SGRID expected dataset with 1-3 spatial dimensions but "
                 f"got {sgrid_grid_dim} in variable '{sgrid_grid_name}'."
             )
 
-        # Check for edge dimensions
+        cell_entries = _parse_sgrid_dim_mapping(
+            ds[sgrid_grid_name].attrs[dim_attr], dim_attr
+        )
+        matches = [entry for entry in cell_entries if entry[1] == node_dim_name]
+        if len(matches) != 1:
+            raise IndexError(
+                f"Found {len(matches)} {dim_attr} corresponding to node_dimension '{node_dim_name}'. Expecting 1."
+            )
+
+        cell_dim_name, _, cell_pad = matches[0]
+
+        # Check for face/edge dimensions
         # This does not need doing as no additional information compared to that
         # in node, face, and volume dimensions
+        # ['face1_dimensions', 'face2_dimensions', 'face3_dimensions']
         # ['edge1_dimensions', 'edge2_dimensions', 'edge3_dimensions']
 
     # Set the padding type for the nodes accordingly. Cell padding is center.
