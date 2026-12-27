@@ -18,6 +18,10 @@
 
 ### Bugfixes
 
+- `Grid.interp` now avoids integer overflow when averaging neighboring values
+  and reports the correct floating-point dtype for Dask-backed integer data.
+  By [SleepyBeethoven](https://github.com/SleepyBeethoven).
+
 ## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
 
 

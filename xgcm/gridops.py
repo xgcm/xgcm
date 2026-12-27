@@ -74,6 +74,13 @@ def diff_left_to_inner(a):
 
 
 def interp_forward(a):
+    if a.dtype.kind in "iu":
+        # Sum the halves to avoid overflow. Keep whole parts in integer arithmetic
+        # so large, opposite-signed values can cancel without losing low bits.
+        halves, remainders = divmod(a, 2)
+        whole = halves[..., :-1] + halves[..., 1:]
+        carry, fraction = divmod(remainders[..., :-1] + remainders[..., 1:], 2)
+        return (whole + carry) + fraction / 2.0
     return (a[..., :-1] + a[..., 1:]) / 2.0
 
 
