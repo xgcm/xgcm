@@ -125,3 +125,45 @@ def test_1d_gridop_known_answer(axis, op, source, target, padding):
     )
     assert result.dims == (f"{axis.lower()}_{target}", across)
     np.testing.assert_allclose(result.values, expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("chunk", [None, -1, 2])
+@pytest.mark.parametrize(
+    "dtype, values, padding, expected, expected_dtype",
+    [
+        (
+            "uint8",
+            [240, 200, 241, 201],
+            "periodic",
+            [220.5, 220, 220.5, 221],
+            "float64",
+        ),
+        ("int16", [30000] * 4, "extend", [30000] * 4, "float64"),
+        ("int16", [-3, 0, 1, 4], "fill", [-1.5, -1.5, 0.5, 2.5], "float64"),
+        ("int64", [2**62 + 1, -(2**62)] * 2, "periodic", [0.5] * 4, "float64"),
+        ("float32", [0, 1, 2, 3], "periodic", [1.5, 0.5, 1.5, 2.5], "float32"),
+        (
+            "complex64",
+            [2j, 2, 2j, 4],
+            "extend",
+            [2j, 1 + 1j, 1 + 1j, 2 + 1j],
+            "complex64",
+        ),
+    ],
+)
+def test_interp_dtypes(chunk, dtype, values, padding, expected, expected_dtype):
+    ds = xr.Dataset(coords={"xc": np.arange(4) + 0.5, "xl": np.arange(4)})
+    grid = Grid(
+        ds, coords={"X": {"center": "xc", "left": "xl"}}, autoparse_metadata=False
+    )
+    data = xr.DataArray(np.array(values, dtype=dtype), dims="xc")
+    if chunk is not None:
+        data = data.chunk({"xc": chunk})
+
+    result = grid.interp(data, "X", to="left", padding=padding)
+
+    assert result.chunks == data.chunks
+    assert result.dtype == expected_dtype
+    computed = result.compute()
+    assert computed.dtype == expected_dtype
+    xr.testing.assert_equal(computed, xr.DataArray(expected, coords=[ds.xl]))

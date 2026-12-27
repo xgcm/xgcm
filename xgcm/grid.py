@@ -825,6 +825,13 @@ class Grid:
             else:
                 map_overlap = False
 
+            # Both apply_ufunc and map_overlap need the dtype before computing.
+            if (
+                funcname == "interp"
+                and _maybe_unpack_vector_component(array).dtype.kind in "iu"
+            ):
+                remaining_kwargs["_output_dtype"] = np.float64
+
             array = grid_ufunc(
                 self,
                 array,

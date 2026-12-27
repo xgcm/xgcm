@@ -854,10 +854,10 @@ def apply_as_grid_ufunc(
     ]
 
     # TODO allow users to specify new output dtypes
-    n_output_vars = len(sig.out_ax_names)
-    out_dtypes = [
-        _maybe_unpack_vector_component(args[0]).dtype
-    ] * n_output_vars  # assume uniformity of dtypes
+    out_dtype = kwargs.pop(
+        "_output_dtype", _maybe_unpack_vector_component(args[0]).dtype
+    )
+    out_dtypes = [out_dtype] * len(sig.out_ax_names)
 
     # Pad arrays according to boundary condition information
     padding_width_real_axes = _substitute_dummy_axis_names(
