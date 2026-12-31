@@ -18,6 +18,13 @@
 
 ### Bugfixes
 
+- `Grid.transform` now broadcasts a one-dimensional depth profile over a
+  three-dimensional density field supplied as `target_data`. The two arrays
+  can differ in rank as long as one set of dimensions outside the transform
+  axis is a subset of the other
+  ([#817](https://github.com/xgcm/xgcm/pull/817), [#323](https://github.com/xgcm/xgcm/issues/323)).
+  By [kami-io](https://github.com/kami-io).
+
 ## v0.10.2 (2026/12/15) {#whats-new-0-10-2}
 
 
