@@ -405,12 +405,16 @@ def transform(
             target_data.name = "TRANSFORMED_DIMENSION"
 
     def _check_other_dims(target_da):
-        # check if other dimensions (excluding ones associated with the transform axis) are the
-        # same between `da` and `target_data`. If not provide instructions how to work around.
+        # Check that other dimensions (excluding ones associated with the transform axis)
+        # are nested between `da` and `target_data` so a lower-dimensional `da` (e.g. 1D)
+        # can broadcast against `target_data` while non-nested dimensions still raise.
 
         da_other_dims = set(da.dims) - set(axis.coords.values())
         target_da_other_dims = set(target_da.dims) - set(axis.coords.values())
-        if not target_da_other_dims.issubset(da_other_dims):
+        if not (
+            target_da_other_dims.issubset(da_other_dims)
+            or da_other_dims.issubset(target_da_other_dims)
+        ):
             raise ValueError(
                 f"Found additional dimensions [{target_da_other_dims - da_other_dims}]"
                 "in `target_data` not found in `da`. This could mean that the target "
