@@ -1424,3 +1424,54 @@ def test_grid_transform_input_check():
     )
     with pytest.raises(ValueError, match=match_msg):
         grid.transform(source.data, axis, target, **transform_kwargs)
+
+
+@pytest.mark.skipif(numba is None, reason="numba required")
+@pytest.mark.parametrize(
+    "case_name",
+    ["linear_depth_dens", "log_sigma_pressure", "conservative_depth_dens_on_bounds"],
+)
+@pytest.mark.parametrize("chunked", [False, True])
+def test_grid_transform_1d_da_to_3d_target_data(case_name, chunked):
+    """GH #323: transform 1D data onto 3D target_data without manual broadcast."""
+    src, g_kw, target, kw, _, _ = construct_test_source_data(cases[case_name])
+    axis = next(iter(g_kw["coords"]))
+    axis_dims = tuple(g_kw["coords"][axis].values())
+    x = [0.0, 1.0, 2.0]
+    offset = xr.DataArray(
+        [[0.0, 0.1, 0.2], [0.3, 0.4, 0.5]],
+        dims=("y", "x"),
+        coords={"y": [0.0, 1.0], "x": x, "lon": (("y", "x"), [x, x])},
+    )
+    raw_td = kw.pop("target_data")
+    target_data = (raw_td + offset).rename(raw_td.name)
+    da = src.depth if case_name == "linear_depth_dens" else src.data
+    grid = Grid(src, **g_kw)
+
+    td_in = target_data.chunk({"y": 1, "x": 2}) if chunked else target_data
+    transformed = grid.transform(da, axis, target, target_data=td_in, **kw)
+    if chunked:
+        assert hasattr(transformed.data, "dask")
+        transformed = transformed.compute()
+
+    da_b, td_b = xr.broadcast(da, target_data, exclude=axis_dims)
+    expected = grid.transform(da_b, axis, target, target_data=td_b, **kw)
+    xr.testing.assert_allclose(transformed, expected)
+    xr.testing.assert_identical(
+        transformed.coords.to_dataset(), expected.coords.to_dataset()
+    )
+    assert transformed.name == expected.name
+
+
+@pytest.mark.skipif(numba is None, reason="numba required")
+@pytest.mark.parametrize("da_dims", [("y", "x_left"), ("time",)])
+def test_grid_transform_non_nested_other_dims_error(da_dims):
+    """Non-nested non-transform dims (e.g. staggered or disjoint) must still raise."""
+    src, g_kw, target, kw, _, _ = construct_test_source_data(cases["linear_depth_dens"])
+    axis = next(iter(g_kw["coords"]))
+    target_data = kw.pop("target_data").expand_dims(y=2, x=3)
+    da = src.data.expand_dims({dim: 2 for dim in da_dims})
+    grid = Grid(src, **g_kw)
+
+    with pytest.raises(ValueError, match="Found additional dimensions"):
+        grid.transform(da, axis, target, target_data=target_data, **kw)
