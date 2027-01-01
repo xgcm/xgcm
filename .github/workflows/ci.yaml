@@ -60,7 +60,7 @@ jobs:
         if: matrix.pixi-env == 'test-nightly'
         run: rm pixi.lock
 
-      - uses: prefix-dev/setup-pixi@f00437f565399d418b0acc85936d12c1fb668347 # v0.10.1
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           locked: ${{ matrix.pixi-env != 'test-nightly' }}
