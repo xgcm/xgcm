@@ -33,7 +33,7 @@ repos:
       - id: blackdoc
         additional_dependencies: ["black==26.10.1"]
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+    rev: v2.5.0
     hooks:
       - id: mypy
         # `properies` & `asv_bench` are copied from setup.cfg.
