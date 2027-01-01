@@ -16,7 +16,7 @@ repos:
         args: ["--offline"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Ruff version.
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff
         name: ruff lint (.py)
